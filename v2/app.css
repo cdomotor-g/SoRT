@@ -56,7 +56,9 @@ input:disabled { opacity: .7; }
 .top-progress { flex: 1 1 220px; min-width: 180px; }
 .bar { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
 #progressFill { height: 100%; width: 0; background: var(--accent); transition: width .25s; }
-#progressText { font-size: 13px; margin-top: 3px; }
+.progress-row { display: flex; justify-content: space-between; gap: 12px; margin-top: 3px; font-size: 13px; }
+#progressText { font-size: 13px; }
+#presenceText { font-size: 13px; white-space: nowrap; margin-left: auto; }
 .top-acts { display: flex; gap: 8px; align-items: center; }
 @media (max-width: 480px) { .top-acts .btn-word { display: none; } }   /* a phone: ❔ alone */
 .v1-link { font-size: 13px; color: var(--muted); white-space: nowrap; margin-right: 4px; }

@@ -135,5 +135,30 @@
     dlg.showModal(); a.focus();
   }
 
+  // Concurrent users: every open tab tells Flood-Net it is here once a
+  // minute (POST /presence, its own random id, nothing else) and the answer is
+  // how many tabs did so lately. A dash until the server answers.
+  const PID = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  function showPresence(n) {
+    const el = G.document && G.document.getElementById('presenceText');
+    if (el) el.textContent = `Concurrent users: ${n == null ? '—' : n}`;
+  }
+  async function beat() {
+    if (!has() || (G.document && G.document.hidden)) return;
+    try {
+      const res = await call('POST', '/presence', { body: JSON.stringify({ id: PID }), headers: { 'Content-Type': 'application/json' } });
+      const out = res.ok ? await res.json().catch(() => null) : null;
+      showPresence(out && Number.isFinite(out.count) ? out.count : null);
+    } catch (_) { showPresence(null); }
+  }
+  function startPresence() {
+    showPresence(null); beat();
+    setInterval(beat, 60000);
+    if (G.document) G.document.addEventListener('visibilitychange', () => { if (!G.document.hidden) beat(); });
+  }
+  if (G.document) {
+    if (G.document.readyState === 'loading') G.document.addEventListener('DOMContentLoaded', startPresence); else startPresence();
+  }
+
   S.shared = { BASE, has, check, getFile, putFile, dialog, changeDialog, forget, passphrase, tidy, strong };
 })(typeof window !== 'undefined' ? window : globalThis);
