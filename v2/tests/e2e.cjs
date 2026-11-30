@@ -191,6 +191,11 @@ const scenarios = {
     ok(await rows() === 'Water level=1857,Water level=1856', 'a Flood-Net refresh leaves the edited list alone');
     await p.click('#q-alertIds button:has-text("Reset to Flood-Net")');
     ok(await rows() === 'Battery=1800,Water level=1855', 'Reset brings Flood-Net’s list back');
+    // NA stands in for the list: the list hides, Word says NA; unticking brings the list back.
+    await p.click('#q-alertIds .opt:has-text("NA")');
+    ok(await rows() === '' && await lines() === 'NA', `NA hides the list and goes into Word as NA (${await lines()})`);
+    await p.click('#q-alertIds .opt:has-text("NA")');
+    ok(await rows() === 'Battery=1800,Water level=1855', 'unticking NA brings the list back');
     ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
     await p.context().close();
   },

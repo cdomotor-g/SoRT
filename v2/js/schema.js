@@ -16,6 +16,7 @@
      notes?: [ {text, when?, level?} ], showIf?, defaultWhen?: [{when,value}],
      derive?, prefill?, pin?, mapDraw?, hintFrom?, word?:false,
      idList?: { kinds:[{code,label}] } — a list the person adds to, edits and removes
+                (on a "single" question, choosing an option such as NA stands in for the list)
                from (the ALERT IDs): rows of {kind, id}; needs type "none",
      presets?: <a choice field's code>  — a multi question whose tick boxes
                follow that field: each choice's `ticks`, and `custom` for the rest,
@@ -211,7 +212,7 @@
       if (q.prefill && q.prefill.field && !fields.has(q.prefill.field)) E(`${where}: prefill.field "${q.prefill.field}" is not one of its fields`);
       if (q.idList != null) {
         const ks = q.idList.kinds;
-        if (q.type !== 'none') E(`${where}: idList needs a question of type "none"`);
+        if (q.type === 'multi') E(`${where}: idList needs a question of type "none" or "single" (an option such as NA stands in for the list)`);
         if (!Array.isArray(ks) || !ks.length) E(`${where}: idList needs "kinds" (a list of {code, label})`);
         else {
           const seenK = new Set();

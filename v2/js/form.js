@@ -185,7 +185,7 @@
       }
     }
     if (hintEl) body.appendChild(hintEl);
-    if (q.idList) body.appendChild(idListEl(q, e));
+    if (q.idList && R().emptyVal(e.value)) body.appendChild(idListEl(q, e));   // NA chosen: no list
     (q.fields || []).forEach(f => { if (f !== pf && R().fieldVisible(ctx, f)) body.appendChild(f.type === 'choice' ? choiceEl(q, f, e) : fieldEl(q, f, e)); });
     body.appendChild(noteEl(q, e));
     const pics = S.pictures && S.pictures.block(app, q);   // pasted snips (js/pictures.js)

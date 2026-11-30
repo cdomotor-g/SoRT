@@ -73,7 +73,10 @@
     // A list question (ALERT IDs): the person's own list once they have touched it,
     // otherwise what Flood-Net (or an earlier session) suggested. fieldSrc.__list
     // lets the badges treat the list like any other suggested field.
-    if (q.idList) {
+    // An option chosen instead (NA) stands in for the list: none shows or goes into Word,
+    // though the person's list is kept should they untick it.
+    if (q.idList && !emptyVal(out.value)) { out.list = []; out.listSrc = null; }
+    else if (q.idList) {
       const own = Array.isArray(a.list), pre = Array.isArray(p.list) && p.list.length;
       out.list = own ? a.list : pre ? p.list : [];
       out.listSrc = own ? 'user' : pre ? (p.src || 'prefill') : null;

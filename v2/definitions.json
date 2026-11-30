@@ -349,7 +349,13 @@
       "section": "comms",
       "hint": "(Filled in from Flood-Net where it has them. Usually one battery ID and one rain ID, sometimes a water level ID or two — add, change or remove them as needed)",
       "icon": "🆔",
-      "type": "none",
+      "type": "single",
+      "options": [
+        {
+          "code": "na",
+          "label": "NA"
+        }
+      ],
       "idList": {
         "kinds": [
           {
