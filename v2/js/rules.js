@@ -302,6 +302,11 @@
     if (d) return d;
     return dflt != null ? dflt : '';
   }
+  // A coordinate's default: a rule that applies (defaultWhen) beats the plain default.
+  function psCoordDefault(ctx, c) {
+    for (const d of (c && c.defaultWhen) || []) if (test(ctx, d.when)) return d.value;
+    return c ? c.default : undefined;
+  }
   function psRow(ctx, id) { return ((ctx.defs.propertyServices || {}).rows || []).find(r => r.id === id) || null; }
   function psNA(ctx, row) { return !!(row && row.waterLevelOnly && !ctx.waterLevel); }
   function psQuestionValue(ctx, id) {
@@ -339,5 +344,5 @@
 
   S.rules = { PREFILL_SRCS, context, eff, test, visible, fieldVisible, visibleQuestions, hasContent, awaitingConfirm, progress,
     fill, fieldText, outputLines, notesFor, followUps, emptyVal, listRows,
-    psState, psText, psSourceText, psQuestionValue, psQuestionLabel, psDetail, psNA, psRow };
+    psState, psText, psCoordDefault, psSourceText, psQuestionValue, psQuestionLabel, psDetail, psNA, psRow };
 })(typeof window !== 'undefined' ? window : globalThis);

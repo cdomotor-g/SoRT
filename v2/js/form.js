@@ -422,8 +422,8 @@
       if (row.kind === 'coordGroup') {
         el.appendChild(h('div', { class: 'q-label' }, row.label));
         (row.coords || []).forEach(c => {
-          const key = `${row.id}.${c.key}`, v = R().psText(ctx, key, c.source, c.default);
-          const input = h('input', { type: 'text', value: v, 'data-fk': `ps::${key}`, placeholder: c.default || '' });
+          const key = `${row.id}.${c.key}`, v = R().psText(ctx, key, c.source, R().psCoordDefault(ctx, c));
+          const input = h('input', { type: 'text', value: v, 'data-fk': `ps::${key}`, placeholder: R().psCoordDefault(ctx, c) || '' });
           input.addEventListener('input', ev => { setText(key, ev.target.value); app.changed({ light: true }); });
           input.addEventListener('change', () => app.changed());
           el.appendChild(h('div', { class: 'fld' }, h('span', { class: 'fld-label' }, c.label), h('div', { class: 'fld-line' }, input), p.dirty[key] && c.source ? overridden(key) : null));

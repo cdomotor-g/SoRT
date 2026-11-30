@@ -216,7 +216,7 @@
       if (row.kind === 'coordGroup') {
         rows += span(esc(row.label), 'background:#e8e8e8;font-weight:bold;', 'ps:' + row.id);
         (row.coords || []).forEach(c => {
-          rows += `<tr${go('ps:' + row.id)}><td ${label}>${esc(c.label)}</td><td ${cell}>${esc(R().psText(ctx, `${row.id}.${c.key}`, c.source, c.default))}</td></tr>`;
+          rows += `<tr${go('ps:' + row.id)}><td ${label}>${esc(c.label)}</td><td ${cell}>${esc(R().psText(ctx, `${row.id}.${c.key}`, c.source, R().psCoordDefault(ctx, c)))}</td></tr>`;
         });
         if (comment) rows += `<tr${go('ps:' + row.id)}><td ${label}>Comment</td><td ${cell}>${escL(comment)}</td></tr>`;
       } else if (row.kind === 'question') {
@@ -251,7 +251,7 @@
       const comment = String(p.comments[row.id] || '').trim();
       if (row.kind === 'coordGroup') {
         out += `${row.label}\n`;
-        (row.coords || []).forEach(c => { out += `\t${c.label}\t${R().psText(ctx, `${row.id}.${c.key}`, c.source, c.default)}\n`; });
+        (row.coords || []).forEach(c => { out += `\t${c.label}\t${R().psText(ctx, `${row.id}.${c.key}`, c.source, R().psCoordDefault(ctx, c))}\n`; });
         if (comment) out += `\tComment\t${U().flat(comment)}\n`;
       } else if (row.kind === 'question') {
         const detail = R().psDetail(ctx, row);

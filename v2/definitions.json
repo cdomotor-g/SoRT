@@ -2448,7 +2448,16 @@
             "source": {
               "q": "riverCoords",
               "field": "detail"
-            }
+            },
+            "defaultWhen": [
+              {
+                "when": {
+                  "q": "sensorOption",
+                  "is": "vega_c23"
+                },
+                "value": "NA"
+              }
+            ]
           }
         ]
       },

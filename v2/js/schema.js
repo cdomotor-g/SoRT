@@ -273,7 +273,7 @@
         ids.add(r.id);
         if (!PSKINDS.includes(r.kind)) E(`${where}: unknown kind "${r.kind}"`);
         const src = s => { if (!s) return; if (!Q[s.q]) E(`${where}: source names unknown question "${s.q}"`); };
-        src(r.source); (r.coords || []).forEach(c => src(c.source));
+        src(r.source); (r.coords || []).forEach(c => { src(c.source); (c.defaultWhen || []).forEach(d => checkCond(`${where} ${c.key} defaultWhen`, d.when)); });
         if (r.kind === 'question') checkOptions(where, r.options);
         checkCond(where, r.showIf);
       });
