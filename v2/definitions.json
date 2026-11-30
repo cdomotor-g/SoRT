@@ -471,6 +471,10 @@
               "label": "ALL Parts to be returned to HUB"
             },
             {
+              "code": "parts_to_be_returned_to_council_facility",
+              "label": "Parts to be returned to Council facility"
+            },
+            {
               "code": "lpu_to_be_returned_to_hub",
               "label": "LPU to be returned to HUB"
             },
