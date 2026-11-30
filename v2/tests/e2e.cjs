@@ -4,7 +4,7 @@
      cd SoRT && python3 -m http.server 8642 --bind 127.0.0.1 &
      node v2/tests/e2e.cjs [scenario ...]        # all scenarios when none named
 
-   Scenarios: oldforum, station, copy, playbook, shared, live, delete, editor, tasks, manual, particulars, bureau, layout, help, cutover, map, coast, soil, pictures, refine, mapwork, jump. They use the live Flood-Net
+   Scenarios: oldforum, station, copy, acma, playbook, shared, live, delete, editor, tasks, manual, particulars, bureau, layout, help, cutover, map, coast, soil, pictures, refine, mapwork, jump. They use the live Flood-Net
    API (and, for "map", the Esri CDN and the Queensland map services); GitHub is
    always a stand-in (an in-memory contents API), so nothing is ever written.
    "coast" gives QSpatial's coastline a stand-in too: one straight shore, so the
@@ -243,22 +243,59 @@ const scenarios = {
     ok(/stations&station=fifteen_mile_al/.test(await p.getAttribute('#q-fadeMargin .hint-link', 'href')), 'and links to the station on Flood-Net’s map');
     ok(/Stale/.test(fm) ? !(await p.$$eval('#q-fadeMargin .opt.on', e => e.length)) : true, 'stale figures don’t answer the question');
     ok(/Stale/.test(fm) || (await p.$$eval('#q-fadeMargin .opt.on', e => e.map(x => x.textContent))).join() === 'Yes', 'fresh figures over 20 dB on its own hop fill in Yes, to confirm');
-    await p.click('#q-acmaLicence .opt:has-text("transfer")');
-    await p.fill('[data-fk="acmaLicence::f::licenceNo"]', '1441013/1'); await p.press('[data-fk="acmaLicence::f::licenceNo"]', 'Tab');
+    await p.click('#q-acmaLicence .opt:has-text("Yes")');
+    await p.click('#q-acmaChanges .opt:has-text("Frequency")');
     await p.click('[data-ps="bridgeAttach"] .opt:has-text("Yes")');
     await p.waitForTimeout(400);
     await p.click('.top .copy-btn');
     await p.waitForFunction(() => /Copied|failed/i.test(document.querySelector('#toast').textContent), null, { timeout: 60000 });
     const html = await p.clip();
     ok((html.match(/<table/g) || []).length >= 2, 'scope and Property Services tables copied');
-    ok(/1441013\/1/.test(html) && /transfer ACMA licence/.test(html), 'licence and its follow-up in the copy');
+    ok(/ACMA spectrum licensing/.test(html) && /engage the Bureau Spectrum team/.test(html) && /changes: Frequency/.test(html), 'ACMA answer and its scope-table note in the copy');
     ok(/ACTION – Property Services/.test(html), 'bridge action in the Property Services table');
     ok(/Rainfall Table — Fifteen Mile AL \(540601\)/.test(html), 'station name and number on the scope table heading');
     ok(/Property Services Instruction — Fifteen Mile AL \(540601\)/.test(html), 'and on the Property Services heading');
     ok(/background:#c55a11[^>]*>IMPORTANT NOTE</.test(html) && /<b>If there have been any changes to the coordinates[^<]*<a href="mailto:FWINLeasing@bom\.gov\.au">/.test(html) && !/\*\*/.test(html), 'the Property Services note is highlighted, its instruction bold, the address a link');
     ok(/IMPORTANT NOTE/.test(await p.innerText('#sec-ps .ps-note')) && (await p.$$eval('#sec-ps .ps-note b', e => e.length)) === 1, 'and stands out on screen too');
     await p.reload({ waitUntil: 'load' }); await p.waitForSelector('.station-card', { timeout: 40000 });
-    ok((await p.$eval('[data-fk="acmaLicence::f::licenceNo"]', e => e.value)) === '1441013/1', 'session survives a reload');
+    ok((await p.$$eval('#q-acmaLicence .opt.on', e => e.map(x => x.textContent.trim()).join())) === 'Yes', 'session survives a reload');
+    ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
+    await p.context().close();
+  },
+  async acma(b) {
+    const p = await page(b);
+    await p.pick('Fifteen Mile');
+    const on = q => p.$$eval(`#q-${q} .opt.on`, e => e.map(x => x.textContent.trim()).join());
+    ok(!/Licence number/.test(await p.innerText('#q-acmaLicence')), 'no licence-number line or old options');
+    ok((await p.$$eval('#q-acmaLicence .opt', e => e.map(x => x.textContent.trim()).join())) === 'Yes,No,NA', 'Yes / No / NA');
+    ok(!(await p.$('#q-acmaChanges')), 'the changes are hidden until Yes');
+    await p.click('#q-acmaLicence .opt:has-text("No")');
+    ok(!(await p.$('#q-acmaChanges')) && !/Bureau Spectrum team/.test(await p.evaluate(() => JSON.stringify(SoRT.rules.followUps(SoRT.app.ctx)))), 'No: carry on, no note');
+    await p.click('#q-acmaLicence .opt:has-text("Yes")');
+    await p.waitForSelector('#q-acmaChanges');
+    ok(/note will be added to the scope table/.test(await p.innerText('#q-acmaLicence')), 'Yes: says a note goes into the scope table');
+    ok((await p.$$eval('#q-acmaChanges .opt', e => e.length)) === 4, 'four things it can change');
+    ok(/Bureau Spectrum team/.test(await p.evaluate(() => JSON.stringify(SoRT.rules.followUps(SoRT.app.ctx)))), 'and the note is a follow-up for the scope table');
+    // Suggested ticks: start again with nothing chosen, then change things elsewhere.
+    await p.evaluate(() => { delete SoRT.app.session.answers.acmaLicence; SoRT.app.changed(); });
+    await p.click('#q-relocation .opt:has-text("Yes")');
+    ok(await on('acmaLicence') === 'Yes' && /location/i.test(await on('acmaChanges')), 'a relocation ticks Location and answers Yes');
+    const freqPre = await p.evaluate(() => (SoRT.app.session.prefill.frequency || {}).value);
+    if (freqPre) {
+      await p.click(`#q-frequency .opt:not(.on):has-text("151.950")`).catch(() => p.click('#q-frequency .opt:not(.on):has-text("152.400")'));
+      ok(/Frequency/.test(await on('acmaChanges')), 'a frequency other than Flood-Net’s ticks Frequency');
+    } else ok(true, '(no frequency from Flood-Net to change)');
+    // The nearest Bureau licence within 30 km, for a point by a Bureau site; none far from any.
+    await p.evaluate(() => SoRT.floodnet.loadBureauLicences());
+    const r = await p.evaluate(() => fetch('data/bureau-licences.json').then(x => x.json()).then(d => {
+      const b = d.licences.find(l => l.state === 'QLD');
+      const near = SoRT.floodnet.nearestBureauLicence({ lat: b.lat + 0.05, lon: b.lon });
+      const far = SoRT.floodnet.nearestBureauLicence({ lat: -25, lon: 120 });
+      return { near, far, sentence: SoRT.floodnet.licenceSentence({ lat: b.lat + 0.05, lon: b.lon }) };
+    }));
+    ok(r.near && r.near.distanceM <= 30000 && /\//.test(r.near.licence), `nearest Bureau licence found (${r.near && r.near.licence}, ${r.near && Math.round(r.near.distanceM)} m)`);
+    ok(r.far === null, 'none beyond 30 km');
+    ok(/^Nearest Bureau licence: .+ — .+ of the station, .*MHz/.test(r.sentence), `the scope-table sentence names it: ${r.sentence}`);
     ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
     await p.context().close();
   },

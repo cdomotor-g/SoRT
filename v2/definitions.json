@@ -1,6 +1,6 @@
 {
   "schema": "sort-definitions/2",
-  "version": 15,
+  "version": 16,
   "meta": {
     "appTitle": "SoRT Forum Scope Builder",
     "updated": "2026-11-27",
@@ -790,71 +790,62 @@
       "precedent": false
     },
     "acmaLicence": {
-      "label": "ACMA Licence",
+      "label": "Does remediation scope affect ACMA spectrum licensing requirements?",
       "section": "comms",
       "icon": "📜",
       "type": "single",
-      "hint": "(Licence number if the site already has one)",
       "options": [
         {
-          "code": "reuse",
-          "label": "Existing licence – reuse"
+          "code": "yes",
+          "label": "Yes"
         },
         {
-          "code": "transfer",
-          "label": "Existing licence held by council / third party – transfer to Bureau"
-        },
-        {
-          "code": "new",
-          "label": "New licence required – network assessment"
+          "code": "no",
+          "label": "No"
         },
         {
           "code": "na",
           "label": "NA"
         }
       ],
-      "fields": [
+      "notes": [
         {
-          "code": "licenceNo",
-          "label": "Licence number",
-          "type": "licence",
-          "placeholder": "e.g. 1441013/1",
-          "showIf": {
+          "text": "A note will be added to the scope table: Infrastructure delivery team to engage the Bureau Spectrum team to make appropriate licensing arrangements.",
+          "when": {
             "q": "acmaLicence",
-            "in": [
-              "reuse",
-              "transfer"
-            ]
+            "is": "yes"
           },
-          "precedent": false
-        },
-        {
-          "code": "holder",
-          "label": "Licence holder",
-          "type": "text",
-          "placeholder": "e.g. the council",
-          "showIf": {
-            "q": "acmaLicence",
-            "is": "transfer"
-          },
-          "precedent": false
+          "level": "info"
         }
       ],
-      "prefill": {
-        "field": "licenceNo",
-        "from": "station.acmaLicence"
-      },
       "defaultWhen": [
         {
           "when": {
-            "any": [
+            "q": "acmaChanges",
+            "filled": true
+          },
+          "value": "yes"
+        },
+        {
+          "when": {
+            "all": [
               {
-                "q": "comms",
-                "tag": "cellular"
+                "any": [
+                  {
+                    "q": "comms",
+                    "tag": "cellular"
+                  },
+                  {
+                    "q": "comms",
+                    "tag": "satellite"
+                  }
+                ]
               },
               {
-                "q": "comms",
-                "tag": "satellite"
+                "not": {
+                  "q": "currentComms",
+                  "tag": "errts"
+                }
               }
             ]
           },
@@ -862,6 +853,82 @@
         }
       ],
       "hintFrom": "station.acma"
+    },
+    "acmaChanges": {
+      "label": "ACMA licensing — what the scope changes",
+      "section": "comms",
+      "icon": "📜",
+      "type": "multi",
+      "hint": "(Tick any or all that apply)",
+      "showIf": {
+        "q": "acmaLicence",
+        "is": "yes"
+      },
+      "options": [
+        {
+          "code": "tx_power",
+          "label": "TX power of the station"
+        },
+        {
+          "code": "comms_type",
+          "label": "Comms type"
+        },
+        {
+          "code": "location",
+          "label": "Material change in location (coordinates)"
+        },
+        {
+          "code": "frequency",
+          "label": "Frequency"
+        }
+      ],
+      "derive": {
+        "kind": "ticks",
+        "ticks": [
+          {
+            "code": "tx_power",
+            "when": {
+              "q": "txPower",
+              "changed": true
+            }
+          },
+          {
+            "code": "comms_type",
+            "when": {
+              "all": [
+                {
+                  "q": "commsChange",
+                  "isNot": "none"
+                },
+                {
+                  "not": {
+                    "q": "commsChange",
+                    "in": [
+                      "cellular_to_satellite",
+                      "satellite_to_cellular"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "code": "location",
+            "when": {
+              "q": "relocation",
+              "is": "yes"
+            }
+          },
+          {
+            "code": "frequency",
+            "when": {
+              "q": "frequency",
+              "changed": true
+            }
+          }
+        ]
+      },
+      "precedent": false
     },
     "vegetation": {
       "label": "Vegetation Management",
@@ -1703,6 +1770,7 @@
         "txPower",
         "frequency",
         "acmaLicence",
+        "acmaChanges",
         "alertIds",
         "alertFormat",
         "stockFence",
@@ -2005,6 +2073,7 @@
         "txPower",
         "frequency",
         "acmaLicence",
+        "acmaChanges",
         "alertIds",
         "alertFormat",
         "stockFence",
@@ -2227,6 +2296,7 @@
         "txPower",
         "frequency",
         "acmaLicence",
+        "acmaChanges",
         "alertIds",
         "alertFormat",
         "stockFence",
@@ -2405,6 +2475,7 @@
         "txPower",
         "frequency",
         "acmaLicence",
+        "acmaChanges",
         "alertIds",
         "alertFormat",
         "remediation",
@@ -2639,31 +2710,17 @@
       }
     },
     {
-      "id": "acmaTransfer",
-      "owner": "Radio licensing",
+      "id": "acmaSpectrum",
+      "owner": "Infrastructure delivery",
       "table": "scope",
       "when": {
         "q": "acmaLicence",
-        "is": "transfer"
+        "is": "yes"
       },
-      "text": "Engage {f:acmaLicence.holder|the licence holder} to transfer ACMA licence {f:acmaLicence.licenceNo|(number to confirm)} to the Bureau.",
-      "taskTitle": "ACMA licence transfer",
+      "text": "Infrastructure delivery team to engage the Bureau Spectrum team to make appropriate licensing arrangements (changes: {q:acmaChanges|to confirm}).{acma}",
+      "taskTitle": "ACMA spectrum licensing arrangements",
       "team": {
-        "name": "Radio licensing"
-      }
-    },
-    {
-      "id": "acmaNew",
-      "owner": "Radio licensing",
-      "table": "scope",
-      "when": {
-        "q": "acmaLicence",
-        "is": "new"
-      },
-      "text": "New ACMA licence needed — network assessment and licence application.",
-      "taskTitle": "New ACMA licence and network assessment",
-      "team": {
-        "name": "Radio licensing"
+        "name": "Infrastructure delivery"
       }
     },
     {

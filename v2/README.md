@@ -21,8 +21,9 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
 - **Flood-Net fills in what it knows**: name, number, ALERT IDs, the frequency
   (inferred from the repeaters that pass the station's ALERT IDs), current
   comms, repeater radio details, ACMA licences (Flood-Net's `/acma` route:
-  what it records, what the ACMA register has at the site, the repeaters that
-  relay it) and the radio path to base (the dossier's `radio_path`: each hop's
+  what it records and what the ACMA register has at the site; when it has
+  none, the nearest Bureau licence within 30 km from `data/bureau-licences.json`,
+  made by `tools/build-bureau-licences.mjs` — re-run it now and then) and the radio path to base (the dossier's `radio_path`: each hop's
   saved fade margin, flagged when stale, and the attenuator tests measured on
   site — shown under Fade Margin; it fills Fade Margin in only from fresh
   figures). Anything filled in for you is marked

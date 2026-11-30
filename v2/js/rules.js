@@ -14,6 +14,7 @@
 
    Conditions (showIf, notes[].when, defaultWhen[].when, followUps[].when):
      {q, is}  {q, isNot}  {q, in:[…]}  {q, has}  {q, tag}  {q, filled, field?}
+     {q, changed}  (the person's answer differs from the one suggested to them)
      {ps, is} {template: id|[ids]} {station: key, has|is}
      {all:[…]} {any:[…]} {not: cond}                                         */
 (function (G) {
@@ -116,8 +117,21 @@
       const code = from === to ? 'none' : `${from}_to_${to}`;
       return sch().option(q, code) ? code : null;
     }
+    // A multi question's suggested ticks: each whose condition holds (none = no suggestion).
+    if (q.derive && q.derive.kind === 'ticks') {
+      const on = (q.derive.ticks || []).filter(t => test(ctx, t.when)).map(t => t.code);
+      return on.length ? on : null;
+    }
     for (const d of q.defaultWhen || []) if (test(ctx, d.when)) return d.value;
     return null;
+  }
+  // A person's answer that differs from what Flood-Net (or the map, an earlier
+  // session…) suggested: the TX power or frequency being changed on site.
+  function changedFromSuggested(ctx, code) {
+    const a = ctx.session.answers[code] || {}, p = ctx.session.prefill[code] || {};
+    if (emptyVal(a.value) || emptyVal(p.value)) return false;
+    const key = (v, o) => JSON.stringify([[].concat(v).sort(), String(o || '').trim().toLowerCase()]);
+    return key(a.value, a.other) !== key(p.value, p.other);
   }
 
   // ---- conditions -----------------------------------------------------------
@@ -147,6 +161,7 @@
       if (!ctx.byCode[c.q]) return false;
       const e = eff(ctx, c.q);
       const vals = e.value == null ? [] : [].concat(e.value);
+      if (c.changed != null) return changedFromSuggested(ctx, c.q) === !!c.changed;
       if (c.filled != null) {
         const fieldFilled = k => e.fieldSrc[k] !== 'default' && String(e.fields[k] == null ? '' : e.fields[k]).trim() !== '';
         const filled = c.field ? fieldFilled(c.field) : (vals.length > 0 || listRows(e).length > 0 || Object.keys(e.fields).some(fieldFilled));
@@ -203,6 +218,8 @@
       if (k === 'lga') return st.lga || fallback || 'the council';
       if (k === 'owner') return st.owner || fallback || 'the owner';
       if (k === 'station') return st.name || fallback || 'the station';
+      // The station's ACMA licence, or the nearest Bureau one (js/floodnet.js): " Existing licence: …" or nothing.
+      if (k === 'acma') { const t = S.floodnet && S.floodnet.licenceSentence ? S.floodnet.licenceSentence(st) : ''; return t ? ` ${t}` : (fallback || ''); }
       if (k.startsWith('f:')) {
         const [qc, fc] = k.slice(2).split('.');
         const v = String(eff(ctx, qc).fields[fc] || '').trim();

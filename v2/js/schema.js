@@ -14,7 +14,8 @@
      fields?: [ {code,label,type,unit?,placeholder?,default?,emptyText?,showIf?,
                  options? (type "choice": [{code,label,ticks?,custom?}])} ],
      notes?: [ {text, when?, level?} ], showIf?, defaultWhen?: [{when,value}],
-     derive?, prefill?, pin?, mapDraw?, hintFrom?, word?:false,
+     derive? ({kind:"commsChange",from,to,families} | {kind:"ticks",
+       ticks:[{code,when}]} — a multi question's suggested ticks), prefill?, pin?, mapDraw?, hintFrom?, word?:false,
      idList?: { kinds:[{code,label}] } — a list the person adds to, edits and removes
                 (on a "single" question, choosing an option such as NA stands in for the list)
                from (the ALERT IDs): rows of {kind, id}; needs type "none",
@@ -231,10 +232,15 @@
         checkCond(`${where} defaultWhen`, d.when);
         if (q.type !== 'none' && !flatOptions(q.options).some(o => o.code === d.value)) E(`${where}: defaultWhen value "${d.value}" is not one of its options`);
       });
-      if (q.derive) {
-        if (q.derive.kind !== 'commsChange') E(`${where}: unknown derive kind "${q.derive.kind}"`);
+      if (q.derive && q.derive.kind === 'commsChange') {
         [q.derive.from, q.derive.to].forEach(c => { if (!Q[c]) E(`${where}: derive names unknown question "${c}"`); });
-      }
+      } else if (q.derive && q.derive.kind === 'ticks') {
+        if (q.type !== 'multi') E(`${where}: a "ticks" derive needs a multi question`);
+        (q.derive.ticks || []).forEach(t => {
+          if (!flatOptions(q.options).some(o => o.code === t.code)) E(`${where}: derive tick "${t.code}" is not one of its options`);
+          checkCond(`${where} derive tick ${t.code}`, t.when);
+        });
+      } else if (q.derive) E(`${where}: unknown derive kind "${q.derive.kind}"`);
     };
 
     Object.entries(Q).forEach(([code, q]) => {

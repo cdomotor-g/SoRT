@@ -18,7 +18,7 @@
   },
   "status": {
     "phase": "live",
-    "updated": "2026-11-25",
+    "updated": "2026-11-30",
     "summary": "v2 is the Scope Builder since 4 Nov 2026 (/SoRT/ opens /SoRT/v2/; v1 kept at /SoRT/v1/): Flood-Net station lookup with corrections of its particulars for the Word tables, ACMA licences, and the radio path to base with fresh fade margins; the map beside the questions (each pane scrolling on its own) with survey marks and the bridges on it (BR1…, each with who manages it and who to call, tabled in Word), its key under the map in the picture; sessions shared with the whole forum by themselves through Flood-Net's server (no Share button; a forum passphrase, no accounts or tokens), an in-page question editor, a Help guide, the local TBM as a desktop task, and follow-ups handed to Flood-Net's teams as tasks, and on the Water Level table a corrosion category for the infrastructure options (OTE’s three AS 4312 groupings, with the standard’s own table shown beside them), suggested from the site’s distance to the sea on QSpatial’s coastline, and an acid sulfate soil flag (Queensland’s soil maps at the site) that asks the contractor for testing. Since 9 Nov 2026: shared sessions save again (Cloudflare's weak version tags had been refusing every save after a read), pictures pasted into a question go into Word and are shared, a long relocation gets a close-up of each end beside the map and in Word, the road reserve draws out to 1:100,000, rainfall tables have no survey marks, 'N to confirm' lists what to check, and the Sessions window is Sessions Management, where a session can be deleted (Delete, then Confirm delete) — from this browser and, if shared, from the forum's shared sessions for everyone. Since 10 Nov 2026: Sessions Management has two tabs with counts (in this browser / saved to the forum) and a tidy-up of the browser's list; the map mends itself when the imagery comes up grey, goes full screen, and takes the current and new orifice run as drawn lines; the Word preview's rows are clickable (each goes to its question); TX power comes from Flood-Net's radio set-up to be checked. Since 25 Nov 2026: several people can work in one session at once, each on their own computer — each sees the others' answers within about ten seconds and who is in which question, and a question somebody is in is greyed for the others (a soft lock, with Take over); a save that finds another computer saved first merges question by question instead of writing over it. It uses Flood-Net's store as it is (a small who-is-where file per session).",
     "now": [
       "v2 at real forums as the default; v1 kept at /SoRT/v1/ in case"
@@ -266,6 +266,21 @@
         "date": "2026-11-01"
       },
       "on_change": "Read the new docs/api-changelog.json entries; if a route or field SoRT reads changed, update v2/js/floodnet.js, bump v2's ?v= stamp and look up a station on /SoRT/v2/."
+    },
+    {
+      "id": "floodnet-acma-extract",
+      "from": "flood-net",
+      "into": "v2-app",
+      "what": "Flood-Net's copy of the ACMA register (data/acma-licensing.json): v2/tools/build-bureau-licences.mjs takes the Bureau of Meteorology's licences from it into v2/data/bureau-licences.json, for the nearest Bureau licence within 30 km shown on the ACMA licensing question when Flood-Net records none for the station.",
+      "how": "generated",
+      "url": "https://floodwarning.net/data/acma-licensing.json",
+      "watch": [
+        "tools/acma_fetch.py"
+      ],
+      "since": {
+        "date": "2026-11-30"
+      },
+      "on_change": "Re-run node v2/tools/build-bureau-licences.mjs, bump v2's ?v= stamp, run the e2e 'acma' scenario."
     },
     {
       "id": "floodnet-benchmarks",

@@ -170,10 +170,11 @@
       const holder = l => (l && (l.trading_name || l.name)) || '';
       const rec = ((a.recorded || {}).licences || []).map(l => ({ licence: l.register_licence || l.licence,
         what: [l.label || (l.recorded_on === 'repeater' ? 'repeater pair' : ''), l.rx_mhz ? freqText(l.rx_mhz) : ''].filter(Boolean).join(' '),
+        kind: l.subservice || '', site: (l.site || {}).name || '',
         holder: holder(l.licensee), status: l.status || (l.in_register ? '' : 'not in the register'), expiry: l.expiry || '', expired: !!l.expiry_passed }));
       const reg = ((a.register || {}).licences || []).filter(l => l.matches_station_frequency || l.recorded_by_floodnet)
         .filter(l => !rec.some(r => r.licence === l.licence)).slice(0, 4)
-        .map(l => ({ licence: l.licence, what: (l.frequencies_mhz || []).map(freqText).join(', '), holder: holder(l.licensee),
+        .map(l => ({ licence: l.licence, what: (l.frequencies_mhz || []).map(freqText).join(', '), holder: holder(l.licensee), kind: l.subservice || '',
           site: (l.site || {}).name || '', distanceM: (l.site || {}).distance_m, status: l.status || '', expiry: l.expiry || '', expired: !!l.expiry_passed }));
       const relayed = (((a.relayed_by || {}).repeaters) || []).slice(0, 3).map(r => ({ name: r.name, rx: r.rx_mhz,
         licences: (r.licences || []).map(l => l.register_licence || l.licence).slice(0, 2) }));
@@ -246,7 +247,6 @@
     }
     // Gauge zero in AHD, where Flood-Net holds it (a water level station): otherwise the forum answers it.
     if (has('gaugeZero') && st.gaugeZero && st.gaugeZero.datum === 'AHD') put('gaugeZero', { value: 'known', fields: { value: String(st.gaugeZero.m) } });
-    if (has('acmaLicence') && st.acmaLicence) put('acmaLicence', { fields: { licenceNo: st.acmaLicence, holder: st.acmaHolder || '' } });
     if (has('repeaterRadio') && st.repeater) put('repeaterRadio', { fields: {
       rx: st.repeater.rx != null ? Number(st.repeater.rx).toFixed(4).replace(/0$/, '') : '',
       tx: st.repeater.tx != null ? Number(st.repeater.tx).toFixed(4).replace(/0$/, '') : '',
@@ -344,6 +344,59 @@
       title: 'Opens the station on Flood-Net’s Stations map, where Path tools can work a hop out afresh' } };
   }
 
+  /* ---- ACMA licences ----
+     The station's own (Flood-Net's /acma route: what it records, and the
+     register's licences at the site on its channel), and the Bureau's own
+     licences (data/bureau-licences.json, made by tools/build-bureau-licences.mjs)
+     for the nearest one within 30 km when the station has none. */
+  const BUREAU = { list: null, p: null, km: 30 };
+  const DATA_V = ((G.document && document.currentScript && /[?&]v=([^&]+)/.exec(document.currentScript.src)) || [])[1] || '';
+  function loadBureauLicences() {
+    if (!BUREAU.p) BUREAU.p = U().fetchJson(`data/bureau-licences.json${DATA_V ? '?v=' + DATA_V : ''}`, { timeoutMs: 15000 })
+      .then(d => { BUREAU.list = (d && d.licences) || []; return BUREAU.list; })
+      .catch(e => { BUREAU.p = null; throw e; });
+    return BUREAU.p;
+  }
+  const bureauByNo = no => (BUREAU.list || []).find(b => b.licence === no) || null;
+  function stationLicences(st) {
+    const A = st && st.acma;
+    if (!A) return [];
+    return (A.recorded || []).concat(A.register || []).slice(0, 3).map(l => {
+      const b = bureauByNo(l.licence);   // the Bureau's own: its site and kind from the register file
+      return Object.assign({}, l, { site: l.site || (b ? b.site : ''), kind: l.kind || (b ? b.kind : ''),
+        what: l.what || (b ? b.mhz.map(freqText).join(', ') : '') });
+    });
+  }
+  function nearestBureauLicence(st) {
+    if (!st || !BUREAU.list) return null;
+    const at = st.checked && st.checked.lat != null ? st.checked : st;
+    if (at.lat == null || at.lon == null) return null;
+    let best = null;
+    BUREAU.list.forEach(b => {
+      if (b.lat == null || /cancel|expired/i.test(b.status || '')) return;
+      const d = U().haversineM(at, b);
+      if (d <= BUREAU.km * 1000 && (!best || d < best.distanceM)) best = Object.assign({}, b, { distanceM: d });
+    });
+    if (!best) return null;
+    return { licence: best.licence, site: best.site, kind: best.kind, what: best.mhz.map(freqText).join(', '), holder: '',
+      distanceM: best.distanceM, direction: U().compass(U().bearingDeg(at, best)), expiry: best.expiry, expired: false };
+  }
+  // "1441013/1 — <site>, 151.500 MHz, point to multipoint, <holder>"
+  function licenceText(l) {
+    const kind = (l.kind || '').toLowerCase();
+    const where = l.site ? l.site.replace(/\s+/g, ' ').trim() : '';
+    const away = l.distanceM != null ? `${U().fmtDist(l.distanceM)}${l.direction ? ' ' + l.direction : ''} of the station` : '';
+    const bits = [where, away, l.what, kind, l.holder, l.expired ? 'EXPIRED' : ''].filter(Boolean);
+    return `${l.licence}${bits.length ? ' — ' + bits.join(', ') : ''}`;
+  }
+  // One sentence for the scope table's note: the licence(s), or nothing.
+  function licenceSentence(st) {
+    const L = stationLicences(st);
+    if (L.length) return `Existing licence${L.length > 1 ? 's' : ''}: ${L.map(licenceText).join('; ')}.`;
+    const nb = nearestBureauLicence(st);
+    return nb ? `Nearest Bureau licence: ${licenceText(nb)}.` : '';
+  }
+
   // Hints shown under a question (q.hintFrom): a sentence, or { lines, link }.
   function hint(st, key) {
     if (!st) return null;
@@ -356,15 +409,13 @@
     }
     // No path to show (a base station, a station without ALERT IDs): Flood-Net's reason.
     if (key === 'station.fadeMargin' && st.radioPath && st.radioPath.summary) return `Flood-Net: ${st.radioPath.summary}`;
-    if (key === 'station.acma' && st.acma) {
-      const A = st.acma, parts = [];
-      const one = l => `${l.licence}${l.what ? ' (' + l.what + ')' : ''}${l.holder ? ' — ' + l.holder : ''}${l.expired ? ', EXPIRED' : ''}`;
-      if (A.recorded.length) parts.push(`Flood-Net records ${A.recorded.map(one).join('; ')}.`);
-      if (A.register.length) parts.push(`In the ACMA register at the site on its channel: ${A.register.map(l => one(l) + (l.distanceM != null ? ` at ${U().fmtDist(l.distanceM)}` : '')).join('; ')}.`);
-      else if (!A.recorded.length) parts.push(`No licence in the ACMA register within ${U().fmtDist(A.radiusM || 500)}${A.nearest ? ` (nearest registered site ${A.nearest.name}, ${U().fmtDist(A.nearest.distanceM)})` : ''}.`);
-      if (A.relayed.length) parts.push(`Relayed by ${A.relayed.map(r => `${r.name}${r.rx ? ' (' + freqText(r.rx) + ')' : ''}${r.licences.length ? ', licence ' + r.licences.join(', ') : ', no licence recorded'}`).join('; ')}.`);
-      if (A.extract) parts.push(`Register extract of ${U().dmy(A.extract.date)}${A.extract.stale ? ' — check anything newer on the ACMA register' : ''}.`);
-      return parts.length ? parts.join(' ') : null;
+    // The station's own ACMA licence(s), or else the nearest Bureau one within 30 km.
+    // Nothing at all when neither is found: no "none found" line.
+    if (key === 'station.acma') {
+      const L = stationLicences(st);
+      if (L.length) return { lines: L.map(l => ({ text: `Licence on record: ${licenceText(l)}.`, warn: l.expired })) };
+      const nb = nearestBureauLicence(st);
+      return nb ? `Nearest Bureau licence: ${licenceText(nb)}.` : null;
     }
     if (key === 'station.txPower' && st.radioSystem && st.radioSystem.txPowerW != null) {
       return `Flood-Net: ${radioText(st.radioSystem)}. That is how its fade margins were worked out — confirm it is what is on site.`;
@@ -380,5 +431,5 @@
     return null;
   }
 
-  S.floodnet = { API, search, dossier, record, near, acma, stationFacts, radioPathFacts, pathText, dbText, suggestTemplate, applyPrefill, hint, commsGuess, alertKind, freqText, radioText, KIND_LABEL };
+  S.floodnet = { API, search, dossier, record, near, acma, loadBureauLicences, stationLicences, nearestBureauLicence, licenceText, licenceSentence, stationFacts, radioPathFacts, pathText, dbText, suggestTemplate, applyPrefill, hint, commsGuess, alertKind, freqText, radioText, KIND_LABEL };
 })(typeof window !== 'undefined' ? window : globalThis);

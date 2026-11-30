@@ -602,11 +602,10 @@
     else if (st.txFrequency) add('Frequency', `${fn.freqText(st.txFrequency.mhz)} — inferred from ${st.txFrequency.from.join(', ')}`, 'Flood-Net records frequencies on repeaters; a field station transmits on what the repeaters passing its ALERT IDs listen on');
     if (st.radioSystem) add('Radio set-up', fn.radioText(st.radioSystem), 'How Flood-Net’s radio path model has this station set up. It fills the TX power question — check it against what is really on site');
     // (The radio path to base is on the Fade Margin question, not here.)
-    if (st.acma) {
-      const own = st.acma.recorded.concat(st.acma.register).slice(0, 3);
-      add('ACMA licence', own.length ? own.map(a => `${a.licence}${a.holder ? ' — ' + a.holder : ''}${a.expired ? ' (expired)' : ''}`).join('; ')
-        : `none at the site in the register${st.acma.extract ? ` (extract of ${U.dmy(st.acma.extract.date)})` : ''}`, 'From Flood-Net’s ACMA route; the ACMA Licence question has the detail');
-    }
+    // ACMA licence: the station's own, or the nearest Bureau one within 30 km — or no line at all.
+    const ownLic = fn.stationLicences(st), nearLic = ownLic.length ? null : fn.nearestBureauLicence(st);
+    if (ownLic.length) add('ACMA licence', ownLic.map(a => `${a.licence}${a.holder ? ' — ' + a.holder : ''}${a.expired ? ' (expired)' : ''}`).join('; '), 'From Flood-Net’s ACMA route; the ACMA licensing question has the detail');
+    else if (nearLic) add('Nearest Bureau licence', `${nearLic.licence} — ${U.fmtDist(nearLic.distanceM)} ${nearLic.direction}`, 'The Bureau’s nearest ACMA licence within 30 km (from the ACMA register); the ACMA licensing question has the detail');
     if (st.lat != null) {
       const p = st.precision;
       add('Location', `${U.formatCoord(st.lat, st.lon)}${p ? ` · ${p.places} decimal places (${p.metres < 1 ? 'under 1 m' : '±' + U.fmtDist(p.metres)})` : ''}${st.checked ? ` · checked on the map, moved ${U.fmtDist(st.checked.movedM)}` : ' · check it on the map'}`);
@@ -1124,6 +1123,10 @@
     if (S.live) S.live.init(A);
     if (S.bureauBM) S.bureauBM.init(A);
     renderAll();
+    // The Bureau's ACMA licences, for the nearest one to a station that has none of its own.
+    S.floodnet.loadBureauLicences().then(() => {
+      rebuild(); S.form.render($('#form')); renderStation(); renderFollowUps(); previewSoon();
+    }).catch(() => {});
     startPrompt();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
