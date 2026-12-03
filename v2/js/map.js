@@ -635,6 +635,7 @@
   async function loadRoad() {
     const E = M.esri, t0 = now(), gen = M.gen, cad = svc().cadastre;
     if (!cad) { diag('road', 'none here', `no cadastre for ${svc().name} yet`); return; }
+    if (cad.road === false) { diag('road', 'none here', `no road-reserve layer for ${svc().name} yet`); return; }
     try {
       const road = await resolveRoad(cad);
       if (stale(gen)) return;

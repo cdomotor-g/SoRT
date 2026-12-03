@@ -102,8 +102,20 @@
       // No Victorian coastline or acid sulfate soil service found that answers without a login: the page says so.
       attribution: '© State of Victoria (Department of Transport and Planning; Vicmap) — CC BY 4.0',
       credit: '© State of Victoria — CC BY 4.0'
+    },
+    sa: {
+      // South Australia: imagery has no statewide open service (world imagery stands in); survey marks, bridges, coastline and
+      // soil maps wait on services that need no login. These come from Location SA's open map servers (licence not stated there).
+      contours: { url: 'https://maps.sa.gov.au/arcgis/rest/services/BaseMaps/Topographic_wmas/MapServer', layer: 93,
+        // Spacing varies (rural 10 m; towns finer), so the choices thin by height rather than promise an interval.
+        options: { 10: { where: 'MOD(ELEVATION,10)=0' }, 50: { where: 'MOD(ELEVATION,50)=0' } }, preferred: '10' },
+      // The full land parcel database, as carried by an electricity-assets service: the only keyless copy found, so it may move.
+      cadastre: { url: 'https://location.sa.gov.au/server6/rest/services/Transport/ElectricalAssets/MapServer', parcels: 8, lot: 'parcel', plan: 'planparcel', road: false },
+      rail: { url: 'https://maps.sa.gov.au/arcgis/rest/services/BaseMaps/Topographic_wmas/MapServer', layer: 40, where: '1=1' },
+      attribution: '© Government of South Australia (Location SA)',
+      credit: '© Government of South Australia'
     }
-    // sa, wa, tas, nt, act: not filled in yet — the national layers stand in.
+    // wa, tas, nt, act: not filled in yet — the national layers stand in.
   };
   const NATIONAL = {
     imagery: { url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer', type: 'tile', label: 'world imagery (Esri)' },

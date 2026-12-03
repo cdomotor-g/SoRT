@@ -88,7 +88,10 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
   contours (10 m, thinned to 20 or 50), rail, survey marks and bridges (a
   freeway, highway or arterial road is the Department of Transport and
   Planning's, any other the council's) — with world imagery, since Vicmap's
-  imagery needs a login, and no coastline or soil map yet; anywhere else in Australia the map
+  imagery needs a login, and no coastline or soil map yet. South Australia has contours
+  (10 or 50 m, thinned by height), property boundaries (no road reserve) and rail from Location SA's open map
+  servers, over world imagery; its survey marks, bridges, coastline and soil maps need services that don't
+  yet answer without a login. Anywhere else in Australia the map
   shows world imagery and place names and says which layers it lacks there.
   The map switches when the station is in another state, and the world imagery
   stands in while a State's own won't load. To add a state, fill in its entry

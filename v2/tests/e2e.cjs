@@ -4,7 +4,7 @@
      cd SoRT && python3 -m http.server 8642 --bind 127.0.0.1 &
      node v2/tests/e2e.cjs [scenario ...]        # all scenarios when none named
 
-   Scenarios: oldforum, station, copy, acma, playbook, shared, live, delete, editor, tasks, manual, particulars, bureau, layout, help, cutover, map, coast, soil, nsw, vic, pictures, refine, mapwork, jump. They use the live Flood-Net
+   Scenarios: oldforum, station, copy, acma, playbook, shared, live, delete, editor, tasks, manual, particulars, bureau, layout, help, cutover, map, coast, soil, nsw, vic, sa, pictures, refine, mapwork, jump. They use the live Flood-Net
    API (and, for "map", the Esri CDN and the Queensland map services); GitHub is
    always a stand-in (an in-memory contents API), so nothing is ever written.
    "coast" gives QSpatial's coastline a stand-in too: one straight shore, so the
@@ -1458,6 +1458,29 @@ const scenarios = {
     ok(await p.evaluate(() => /Vicmap/.test(SoRT.app.session.map.credits.bridges) && /State of Victoria/.test(SoRT.app.session.map.credits.marks)), 'Word’s credit lines name Victoria’s data');
     ok(/doesn’t have Victoria’s coastline yet/.test(await p.innerText('#coast-infraOptions')) && /doesn’t have Victoria’s soil maps yet/.test(await p.innerText('#soil-assSoil')),
       'the coast and soil cards say Victoria isn’t covered yet');
+    ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
+    await p.context().close();
+  },
+  // A station in South Australia: Location SA's contours, parcels and rail over world imagery — live.
+  async sa(b) {
+    const p = await page(b, { map: true });
+    await p.fill('#stationSearch', 'Zzyzx Qqq Creek');
+    await p.waitForFunction(() => /No station by that name/.test(document.querySelector('.station-find .hint').textContent), null, { timeout: 20000 });
+    await p.click('.station-find .hint button:has-text("Enter it by hand")');
+    await p.fill('.manual-grid [name=name]', 'Zzyzx Torrens AL');
+    await p.fill('.manual-grid [name=pos]', '-34.9150, 138.6000');
+    await p.selectOption('.manual-grid [name=measures]', 'river');
+    await p.click('.manual-grid button:has-text("Use this station")');
+    await p.waitForSelector('.station-card', { timeout: 10000 });
+    await p.waitForFunction(() => { const s = document.querySelector('.map-status'); return s && s.hidden; }, null, { timeout: 90000 });
+    await p.waitForFunction(() => SoRT.mapView._M.region === 'sa' && SoRT.mapView._M.layers.parcels, null, { timeout: 30000 });
+    await p.waitForFunction(() => { const d = SoRT.mapView._M.diag; return d.contours && d.rail && d.contours.status !== 'loading'; }, null, { timeout: 60000 }).catch(() => null);
+    const st = await p.evaluate(() => { const M = SoRT.mapView._M; return { opts: [...document.querySelectorAll('.map-tools select[aria-label=Contours] option')].map(o => o.value).join(),
+      contour: M.layers.contour ? 'drawn' : 'none', fields: M.layers.parcels.outFields, diag: M.diag }; });
+    ok(st.opts === 'off,10,50', `South Australia's contour choices (${st.opts})`);
+    ok(st.fields.includes('parcel') && st.fields.includes('planparcel'), 'property boundaries carry South Australia’s lot and plan labels');
+    ok(['contours', 'rail'].every(k => st.diag[k] && st.diag[k].status === 'loaded'), `contours and rail loaded (${JSON.stringify(Object.fromEntries(['contours', 'rail', 'road'].map(k => [k, st.diag[k] && [st.diag[k].status, st.diag[k].note]])))})`);
+    ok(/Not available for South Australia/.test(await p.innerText('.map-side')), 'the page says what South Australia lacks (survey marks, bridges)');
     ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
     await p.context().close();
   },
