@@ -1,15 +1,21 @@
 /* SoRT v2 — map.js
-   The map, on the page (no pop-up): Queensland imagery, LiDAR contours, the road
-   reserve and rail (v1's layers and their hard-won fixes, ported), the station's
+   The map, on the page (no pop-up): the State's imagery, contours, property
+   boundaries, the road reserve and rail (v1's layers and their hard-won fixes,
+   ported), from whichever state the station is in (js/regions.js: Queensland
+   and New South Wales have their own; anywhere else in Australia gets world
+   imagery and place names, and says which layers it lacks), the station's
    locations as pins, the location check, things drawn for the scope (vegetation
    clearance circle, trees, access track), survey marks and bridges near the
    station, Flood-Net's other stations nearby, and the picture for Word.
 
-   Bridges: TMR's register of the bridges it manages and Queensland Roads and
-   Tracks' bridges, merged (Flood-Net's map-road-owners.js, ported): a bridge on
-   TMR's register is TMR's; any other goes with the road it carries, found in
-   Roads and Tracks with its owner code; who to call is QLDTraffic's road lookup
-   for the bridge's point. Only the bridges on the map — in the picture — are
+   Bridges, Queensland: TMR's register of the bridges it manages and Queensland
+   Roads and Tracks' bridges, merged (Flood-Net's map-road-owners.js, ported): a
+   bridge on TMR's register is TMR's; any other goes with the road it carries,
+   found in Roads and Tracks with its owner code; who to call is QLDTraffic's
+   road lookup for the bridge's point. New South Wales: the road segments NSW
+   Spatial Services marks as on a bridge; a bridge carrying a State road (Transport
+   for NSW's road categorisation) is Transport for NSW's, any other the council's
+   (or, in a national park or State forest, theirs). Only the bridges on the map — in the picture — are
    numbered (BR1, BR2… by distance), keyed and tabled; the rest within 1 km are
    counted in the list and left out.
 
@@ -29,38 +35,24 @@
 
   const CFG = {
     esriBase: 'https://js.arcgis.com/4.31/',
-    imagery: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer',
-    imageryLabels: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Basemaps/QldImageryLabel/MapServer',
-    contours: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Elevation/Contours/MapServer',
-    contourSublayers: { 1: 30, 5: 20, 10: 10 },          // confirmed in v1's live diagnostics; probed by name too
+    // Each state's services (imagery, contours, cadastre, rail, survey marks,
+    // bridges) are in js/regions.js; what's here is how they are drawn.
     contourLine: { color: [214, 104, 26, 1], width: 1.1 },
-    cadastre: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer',
-    cadastreParcelsSublayer: 4,
     roadSublayerNames: ['road'],
     roadFieldCandidates: ['parcel_typ', 'parcel_type', 'tenure', 'feat_name', 'segpar_typ'],
     roadIntersectionPattern: '%INTER%', roadIntersectionMaxRatio: 3, roadProbeKm: 2,
     roadOutline: { color: [255, 0, 200, 1], width: 2 }, roadFill: [224, 196, 132, 0.5],
-    otherTransport: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Transportation/OtherTransport/MapServer',
-    railSublayersFallback: [155, 156, 157, 158],
     railInclude: /rail|railway|tram|monorail|siding|cane|light rail/i,
     railExclude: /aviat|aero|airport|airstrip|airfield|aerodrome|runway|helipad|heliport|\bport\b|wharf|jetty|marine/i,
-    survey: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Location/SurveyControl/MapServer',
-    surveyReportBase: 'https://qspatial.information.qld.gov.au/SurveyReport/',
-    roadsAndTracks: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Transportation/RoadsAndTracks/MapServer',
-    stateRoads: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Transportation/StateRoadInformation/MapServer',
     marks: { radiusM: 2000, max: 5 },               // the owner's call: on by default, 2 km, 5 marks
-    bridges: { radiusM: 1000, max: 8, prefillWithinM: 150, mergeM: 60, roadM: 20 },
-    // QLDTraffic's road lookup: for a point, the council, the TMR district and
-    // TMR's state centre, each with a phone and an email. Keyless and open to
-    // other sites, but not a published interface (Flood-Net's docs/road-owners.md).
-    roadLookup: 'https://r8s97t2t19.execute-api.ap-southeast-2.amazonaws.com/prod/lookuproad',
+    bridges: { radiusM: 1000, max: 8, prefillWithinM: 150, mergeM: 60, roadM: 20, categoryM: 30 },
     nearby: { radiusKm: 3, max: 30 },
     dynamicMinScale: 20000,                           // contours stop at ~1:20,000
     // The road reserve is drawn out to ~1:100,000, so a map zoomed out to show a
     // relocation kilometres away still shows it (the State's parcels go to 1:1,000,000).
     roadMinScale: 100000,
     // Property boundaries: every land parcel's outline (the same cadastre layer
-    // the road reserve comes from), as on QLD Globe and Flood-Net's map. Drawn
+    // the road reserve comes from), as on QLD Globe, NSW SIX Maps and Flood-Net's map. Drawn
     // from about 1:40,000 in — further out they crowd into a yellow smudge.
     parcelMinScale: 40000, parcelLine: { color: [255, 225, 40, 0.95], width: 1.2 },
     // Lot numbers ("Lot 4" over "RP102393") from about 1:10,000 in, where a lot
@@ -72,11 +64,15 @@
     closeups: { minM: 500, zoom: 18, w: 360, h: 240 },
     siteZoom: 17,
     extraZoomLevels: 2,                               // closer than the imagery's own last level, for drawing lines
-    qld: { xmin: 137.6, ymin: -29.4, xmax: 154.0, ymax: -9.0 },   // the map's home: all of Queensland, Torres Strait included
-    order: { imagery: 0, parcels: 0.5, road: 1, contour: 2, rail: 3, labels: 4, nearby: 5, bridges: 6, marks: 7, draw: 8, ghost: 9, pins: 10 },
-    timeouts: { esri: 20000, view: 20000, meta: 10000, layer: 10000, query: 12000 },
-    attribution: '© State of Queensland (Department of Natural Resources and Mines; Department of Resources; Transport and Main Roads) — CC BY 4.0'
+    home: { xmin: 112.5, ymin: -44.0, xmax: 154.0, ymax: -9.5 },   // the map's home: all of Australia
+    order: { backup: -1, imagery: 0, parcels: 0.5, road: 1, contour: 2, rail: 3, labels: 4, nearby: 5, bridges: 6, marks: 7, draw: 8, ghost: 9, pins: 10 },
+    timeouts: { esri: 20000, view: 20000, meta: 10000, layer: 10000, query: 12000 }
   };
+  /* Which state the map is drawing: the station's (js/regions.js). M.svc holds
+     that state's services, national stand-ins filled in where it has none. */
+  const RG = () => S.regions;
+  const svc = () => M.svc || RG().services('');
+  const regionFor = a => (a ? RG().at(a.lat, a.lon) : '');
   const PIN_RGB = { red: [214, 40, 40], orange: [224, 122, 10], blue: [30, 110, 200], purple: [130, 60, 200], green: [40, 150, 70], teal: [15, 150, 140] };
   const rgb = c => PIN_RGB[c] || (/^#[0-9a-f]{6}$/i.test(c || '') ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : PIN_RGB.red);
   const DRAW_RGB = [20, 160, 80];
@@ -91,7 +87,7 @@
     contour: '5', on: { parcels: true, road: true, rail: true, marks: true, bridges: true, nearby: true, ghost: false, autofit: true },   // Flood-Net's position: hidden unless ticked
     move: false, hover: null, drag: null, place: null, measure: null, sketch: null,
     pins: [], anchor: null, fetchedAt: null, marks: [], bridges: [], shown: [], shownSig: '', nearby: [], diag: {}, log: [],
-    framedFor: null, ready: false, failed: null, contourIds: null, railIds: null,
+    framedFor: null, ready: false, failed: null, contourIds: {}, railIds: null, region: null, svc: null, gen: 0,
     zoomLocked: true, homeNext: false   // the wheel scrolls the page until 🔒 is pressed; a new session goes home
   };
 
@@ -116,11 +112,11 @@
       const s = document.createElement('script'); s.src = CFG.esriBase; s.async = true;
       s.onload = () => {
         if (!G.require) { reject(new Error('the Esri loader did not start')); return; }
-        G.require(['esri/Map', 'esri/views/MapView', 'esri/layers/ImageryLayer', 'esri/layers/ImageryTileLayer', 'esri/layers/MapImageLayer',
+        G.require(['esri/Map', 'esri/views/MapView', 'esri/layers/ImageryLayer', 'esri/layers/ImageryTileLayer', 'esri/layers/MapImageLayer', 'esri/layers/TileLayer',
           'esri/layers/FeatureLayer', 'esri/layers/GroupLayer', 'esri/layers/GraphicsLayer', 'esri/Graphic', 'esri/core/reactiveUtils',
           'esri/geometry/geometryEngine', 'esri/geometry/support/webMercatorUtils', 'esri/widgets/Sketch/SketchViewModel', 'esri/widgets/DistanceMeasurement2D', 'esri/geometry/Extent'],
-        (Map, MapView, ImageryLayer, ImageryTileLayer, MapImageLayer, FeatureLayer, GroupLayer, GraphicsLayer, Graphic, reactiveUtils, geometryEngine, webMercatorUtils, SketchViewModel, DistanceMeasurement2D, Extent) => {
-          M.esri = { Map, MapView, ImageryLayer, ImageryTileLayer, MapImageLayer, FeatureLayer, GroupLayer, GraphicsLayer, Graphic, reactiveUtils, geometryEngine, webMercatorUtils, SketchViewModel, DistanceMeasurement2D, Extent };
+        (Map, MapView, ImageryLayer, ImageryTileLayer, MapImageLayer, TileLayer, FeatureLayer, GroupLayer, GraphicsLayer, Graphic, reactiveUtils, geometryEngine, webMercatorUtils, SketchViewModel, DistanceMeasurement2D, Extent) => {
+          M.esri = { Map, MapView, ImageryLayer, ImageryTileLayer, MapImageLayer, TileLayer, FeatureLayer, GroupLayer, GraphicsLayer, Graphic, reactiveUtils, geometryEngine, webMercatorUtils, SketchViewModel, DistanceMeasurement2D, Extent };
           resolve(M.esri);
         }, reject);
       };
@@ -131,6 +127,12 @@
       .then(e => { diag('esri', 'loaded', '', now() - t0); return e; })
       .catch(e => { M.esriP = null; diag('esri', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); throw e; });
     return M.esriP;
+  }
+  // An imagery or place-name layer as its service is published: an image service
+  // (Queensland's imagery), cached tiles (NSW's, the world imagery) or a map service.
+  function serviceLayer(spec, extra) {
+    const E = M.esri, o = Object.assign({ url: spec.url }, extra || {});
+    return spec.type === 'image' ? new E.ImageryTileLayer(o) : spec.type === 'tile' ? new E.TileLayer(o) : new E.MapImageLayer(o);
   }
   function addOrdered(layer, kind) {
     layer.__z = CFG.order[kind] == null ? 99 : CFG.order[kind];
@@ -197,8 +199,9 @@
   function mount(el, app) {
     M.app = app; M.root = el;
     el.innerHTML = '';
-    const contourSel = h('select', { 'aria-label': 'Contours', title: 'LiDAR contours (5 m draws much faster than 1 m)' },
-      [['off', 'Contours off'], ['1', 'Contours 1 m'], ['5', 'Contours 5 m'], ['10', 'Contours 10 m']].map(([v, t]) => h('option', { value: v, selected: v === M.contour }, t)));
+    if (!M.svc) { M.region = regionFor(M.anchor); M.svc = RG().services(M.region); }
+    const contourSel = M.els.contourSel = h('select', { 'aria-label': 'Contours' });
+    paintContourSel();
     contourSel.addEventListener('change', ev => setContours(ev.target.value));
     const tog = (key, label, title) => {
       const i = h('input', { type: 'checkbox', checked: M.on[key] });
@@ -208,8 +211,8 @@
     M.els.moveBtn = h('button', { type: 'button', class: 'btn-mini', 'aria-pressed': 'false', title: 'Drag a pin to move it; the coordinate is written into its question', onclick: () => setMove(!M.move) }, '✥ Move pins');
     M.els.measureBtn = h('button', { type: 'button', class: 'btn-mini', 'aria-pressed': 'false', title: 'Measure a distance on the map', onclick: () => setMeasure(!M.measure) }, '📏 Measure');
     const tools = h('div', { class: 'map-tools' },
-      contourSel, tog('parcels', 'Property boundaries', 'The outline of every land parcel (the State cadastre), as on QLD Globe — zoom in to see them'), tog('road', 'Road reserve', 'The cadastre’s road parcels, as on QLD Globe'), tog('rail', 'Rail'),
-      M.els.marksTog = tog('marks', 'State survey marks', 'Queensland’s permanent survey marks and benchmarks (QSpatial) within 2 km, nearest 5, for tying a water level station to AHD — not the Bureau’s own station benchmarks, which are on the Local TBM question. Water level tables only.'),
+      contourSel, tog('parcels', 'Property boundaries', 'The outline of every land parcel (the State cadastre, as on QLD Globe or SIX Maps) — zoom in to see them'), tog('road', 'Road reserve', 'The cadastre’s road parcels, as on QLD Globe or SIX Maps'), tog('rail', 'Rail'),
+      M.els.marksTog = tog('marks', 'State survey marks', 'The State’s permanent survey marks and benchmarks (Queensland’s QSpatial, NSW’s SCIMS) within 2 km, nearest 5, for tying a water level station to AHD — not the Bureau’s own station benchmarks, which are on the Local TBM question. Water level tables only.'),
       tog('bridges', 'Bridges', 'Road bridges within 1 km, and who manages them'),
       tog('autofit', 'Auto-fit', 'After a pin is placed, moved or typed in, frame every location again so none is missed. Untick to keep your own zoom'),
       tog('nearby', 'Flood-Net stations', 'Other Flood-Net stations within 3 km — shown for the forum, left out of the Word picture'),
@@ -282,16 +285,20 @@
   async function build() {
     const E = await loadEsri();
     M.map = new E.Map({ layers: [] });
+    resolvePins();
+    M.region = regionFor(M.anchor); M.svc = RG().services(M.region); M.gen++;
+    paintContourSel();
     // The imagery goes on before the view starts: a view needs a tiled layer to
     // know its zoom levels (and Web Mercator, the imagery's tiling), and without
-    // one it never becomes ready. Its load is checked in loadImagery().
-    const img = new E.ImageryTileLayer({ url: CFG.imagery });
+    // one it never becomes ready. Its load is checked in loadImagery(). Every
+    // state's imagery and the world imagery share one tiling, so swapping one for
+    // another (a station in another state) keeps the zoom levels.
+    const img = serviceLayer(svc().imagery);
     M.layers.imagery = img; addOrdered(img, 'imagery');
     ['nearby', 'bridges', 'marks', 'draw', 'ghost', 'pins'].forEach(k => { M.gl[k] = new E.GraphicsLayer({ title: k }); addOrdered(M.gl[k], k); });
     M.gl.ghost.visible = M.on.ghost;
-    resolvePins();
-    const c = M.anchor || { lat: -22.5, lon: 146.5 };
-    M.view = new E.MapView({ container: M.els.view, map: M.map, center: [c.lon, c.lat], zoom: M.anchor ? CFG.siteZoom : 5, spatialReference: { wkid: 3857 },
+    const c = M.anchor || { lat: -27, lon: 134 };
+    M.view = new E.MapView({ container: M.els.view, map: M.map, center: [c.lon, c.lat], zoom: M.anchor ? CFG.siteZoom : 4, spatialReference: { wkid: 3857 },
       constraints: { rotationEnabled: false, snapToZoom: false }, ui: { components: ['zoom', 'attribution'] }, popupEnabled: false });
     const t0 = now();
     loadImagery(img);
@@ -333,7 +340,9 @@
     E.reactiveUtils.watch(() => M.view.updating, busy => { if (!busy) { changedPicture(); checkImagerySoon(); } });
     // The browser dropped the map's graphics (a sleeping laptop, a busy GPU): start them again.
     E.reactiveUtils.watch(() => M.view.fatalError, err => { if (err) { log(`The map view stopped (${err.name || err.message || 'error'}) — starting it again.`); try { M.view.tryFatalErrorRecovery(); } catch (_) { /* nothing more to try */ } } });
-    loadLabels(); loadContours(); loadParcels(); loadRoad(); loadRail();
+    regionLayers();
+    // The state outlines arrive after the first guess (a rough box per state): the station may be in another state.
+    RG().onReady(() => { if (M.ready) switchRegion(); });
     sketchReady();   // the drawing tool, ready before it is first wanted
     sync(M.app);
     refreshNear(true);
@@ -350,13 +359,25 @@
   function imageryOk() {
     clearTimeout(imgTimer); imgTimer = null;
     if (M.els.imgBanner) { M.els.imgBanner.remove(); M.els.imgBanner = null; }
+    useBackup(false);
+  }
+  // While a State's own imagery won't load, the world imagery stands in under it.
+  function useBackup(on) {
+    const E = M.esri; if (!E || !M.map) return;
+    if (on && !M.layers.backup && svc().imagery.url !== RG().NATIONAL.imagery.url) {
+      const l = new E.TileLayer({ url: RG().NATIONAL.imagery.url });
+      M.layers.backup = l; addOrdered(l, 'backup');
+      log('Imagery: the world imagery is standing in.');
+    } else if (!on && M.layers.backup) { try { M.map.remove(M.layers.backup); } catch (_) { /* gone already */ } M.layers.backup = null; }
   }
   function imageryFailed(msg, attempt) {
     clearTimeout(imgTimer);
     const again = attempt < IMG_RETRY_MS.length;
     if (M.els.imgBanner) M.els.imgBanner.remove();
+    useBackup(true);
+    const standIn = !!M.layers.backup;
     M.els.imgBanner = h('div', { class: 'map-banner error', id: 'imgBanner' },
-      `Imagery didn’t load (${msg}). ${again ? 'Trying again by itself — ' : ''}The rest of the map still works. `,
+      `${cap(svc().imagery.label || 'imagery')} didn’t load (${msg}). ${standIn ? 'World imagery is standing in. ' : ''}${again ? 'Trying again by itself — ' : ''}The rest of the map still works. `,
       h('button', { type: 'button', class: 'link', onclick: () => freshImagery(0, 'asked') }, 'Try now'));
     if (M.els.banners) M.els.banners.appendChild(M.els.imgBanner);
     if (again) imgTimer = setTimeout(() => freshImagery(attempt + 1, 'retry'), IMG_RETRY_MS[attempt]);
@@ -366,7 +387,7 @@
     clearTimeout(imgTimer); imgTimer = null;
     const E = M.esri; if (!E || !M.map) return;
     const old = M.layers.imagery;
-    const l = new E.ImageryTileLayer({ url: CFG.imagery });
+    const l = serviceLayer(svc().imagery);
     M.layers.imagery = l; addOrdered(l, 'imagery');
     if (old) { try { M.map.remove(old); } catch (_) { /* gone already */ } }
     log(`Imagery: a fresh layer (${why}${attempt ? `, try ${attempt + 1}` : ''}).`);
@@ -384,8 +405,9 @@
       if (M.layers.imagery !== l) return;
       // v1's last resort: the same service as a dynamic (non-tiled) layer.
       try {
+        if (svc().imagery.type !== 'image') throw e;
         M.map.remove(l);
-        const d = new E.ImageryLayer({ url: CFG.imagery });
+        const d = new E.ImageryLayer({ url: svc().imagery.url });
         M.layers.imagery = d;
         await withTimeout(d.load(), CFG.timeouts.layer, 'Imagery (dynamic)');
         if (M.layers.imagery !== d) return;
@@ -401,14 +423,14 @@
     }
   }
   /* Is the imagery drawing? Looked at only where it must be: the map settled,
-     the station in view (so over land, inside Queensland). A tiny picture of the
-     imagery layer alone — nothing in it means the map is grey. */
+     the station in view (so over land, inside the state whose imagery it is). A
+     tiny picture of the imagery layer alone — nothing in it means the map is grey. */
   async function imageryBlank() {
     const l = M.layers.imagery, v = M.view;
     if (!M.ready || !l || !v || l.loadStatus !== 'loaded' || !M.anchor || v.updating || !v.stationary || v.suspended || !v.width || !v.height) return null;
     if (M.shooting || M.drawing || M.drag) return null;                  // never while the Word picture is being taken
-    const ext = v.extent, a = M.anchor, q = CFG.qld;
-    if (a.lon < q.xmin || a.lon > q.xmax || a.lat < q.ymin || a.lat > q.ymax) return null;   // the State's imagery stops at its borders
+    const ext = v.extent, a = M.anchor;
+    if (regionFor(a) !== M.region) return null;   // the State's imagery stops at its borders
     if (!ext || !ext.contains(G_(pt(a.lon, a.lat)).geometry)) return null;
     // Only once the layer is on the map and has stopped fetching: before that, nothing drawn means nothing yet.
     const lv = v.allLayerViews && v.allLayerViews.find(x => x.layer === l);
@@ -461,52 +483,101 @@
       checkImagerySoon(3000 + IMG_CHECK.tries * 2500);
     } finally { IMG_CHECK.busy = false; }
   }
-  async function loadLabels() {
-    const E = M.esri, t0 = now();
-    try { const l = new E.MapImageLayer({ url: CFG.imageryLabels, opacity: 0.9 }); await withTimeout(l.load(), CFG.timeouts.layer, 'Labels'); M.layers.labels = l; addOrdered(l, 'labels'); diag('labels', 'loaded', '', now() - t0); }
-    catch (e) { diag('labels', 'not loaded', e.message, now() - t0); }
+  /* ---------------- the station's state: its layers ---------------- */
+  // A layer that isn't the current state's any more (the station moved to another state meanwhile) is dropped, not added.
+  const stale = gen => gen !== M.gen;
+  function regionLayers() { loadLabels(); loadContours(); loadParcels(); loadRoad(); loadRail(); }
+  // The station is now in another state (or the state outlines have said so): its imagery and layers instead.
+  function switchRegion() {
+    const r = regionFor(M.anchor);
+    if (!M.anchor || r === M.region) return false;
+    const was = M.svc ? M.svc.name : '';
+    M.region = r; M.svc = RG().services(r); M.gen++;
+    log(`The station is in ${M.svc.name}${was ? ` (was ${was})` : ''}: its map layers.`);
+    paintContourSel();
+    if (!M.ready) return true;
+    ['labels', 'contour', 'parcels', 'road', 'rail'].forEach(k => { if (M.layers[k]) { try { M.map.remove(M.layers[k]); } catch (_) { /* gone already */ } M.layers[k] = null; } });
+    ['labels', 'contours', 'parcels', 'road', 'rail', 'marks', 'bridges'].forEach(k => { delete M.diag[k]; });
+    if (M.els.banners) M.els.banners.querySelectorAll('.map-banner.warn').forEach(b => b.remove());
+    useBackup(false);
+    freshImagery(0, 'another state');
+    regionLayers();
+    M.fetchedAt = null; refreshNearSoon();
+    renderSide(); renderLegend();
+    return true;
   }
-  async function resolveContourIds() {
-    if (M.contourIds) return M.contourIds;
-    const ids = Object.assign({}, CFG.contourSublayers);
+  // The contour choices the state has (Queensland: 1, 5 or 10 m; NSW: 2, 10 or 20 m).
+  function paintContourSel() {
+    const el = M.els.contourSel; if (!el) return;
+    const c = (M.svc || RG().services(regionFor(M.anchor))).contours;
+    if (c && M.contour !== 'off' && !c.options[M.contour]) M.contour = c.preferred;
+    el.innerHTML = '';
+    const opts = [['off', 'Contours off']].concat(c ? Object.keys(c.options).sort((a, b) => a - b).map(v => [v, `Contours ${v} m`]) : []);
+    opts.forEach(([v, t]) => el.appendChild(h('option', { value: v, selected: v === (c ? M.contour : 'off') }, t)));
+    el.disabled = !c;
+    el.title = c ? `${c.lidar ? 'LiDAR contours' : 'Contours'} (the wider spacing draws much faster)` : `No contours for ${(M.svc || {}).name || 'this state'} yet`;
+  }
+  async function loadLabels() {
+    const t0 = now(), gen = M.gen, spec = svc().labels;
+    if (!spec) { diag('labels', 'none here'); return; }
     try {
-      const j = await getJson(CFG.contours + '?f=json', 'Contours schema');
-      (j.layers || []).forEach(l => {
-        const n = String(l.name || '').toLowerCase();
-        if (!/lidar|contour/.test(n)) return;
-        const m = n.match(/(?:^|[^0-9])(10|5|1)\s*(?:m\b|met(?:re|er)s?\b)/);
-        if (m) ids[m[1]] = l.id;
-      });
-    } catch (e) { log(`Contour ids not probed (${e.message}); using 1 m:${ids[1]} 5 m:${ids[5]} 10 m:${ids[10]}.`); }
-    M.contourIds = ids;
+      const l = serviceLayer(spec, { opacity: 0.9 }); await withTimeout(l.load(), CFG.timeouts.layer, 'Labels');
+      if (stale(gen)) return;
+      M.layers.labels = l; addOrdered(l, 'labels'); diag('labels', 'loaded', spec === RG().NATIONAL.labels ? 'national' : '', now() - t0);
+    } catch (e) { diag('labels', 'not loaded', e.message, now() - t0); }
+  }
+  async function resolveContourIds(c) {
+    if (M.contourIds[c.url]) return M.contourIds[c.url];
+    const ids = {};
+    Object.entries(c.options).forEach(([k, o]) => { ids[k] = o.sublayer; });
+    if (c.probe) {
+      const keys = Object.keys(ids).sort((a, b) => b.length - a.length).join('|');
+      try {
+        const j = await getJson(c.url + '?f=json', 'Contours schema');
+        (j.layers || []).forEach(l => {
+          const n = String(l.name || '').toLowerCase();
+          if (!/lidar|contour/.test(n)) return;
+          const m = n.match(new RegExp(`(?:^|[^0-9])(${keys})\\s*(?:m\\b|met(?:re|er)s?\\b)`));
+          if (m) ids[m[1]] = l.id;
+        });
+      } catch (e) { log(`Contour ids not probed (${e.message}); using ${Object.entries(ids).map(([k, v]) => `${k} m:${v}`).join(' ')}.`); }
+    }
+    M.contourIds[c.url] = ids;
     return ids;
   }
+  // Where an interval's contours are: their own sublayer, or the one layer thinned by height.
+  async function contourSpec(c, want) {
+    const o = c.options[want];
+    if (o.sublayer == null) return { id: c.layer, where: o.where || null };
+    return { id: (await resolveContourIds(c))[want], where: null };
+  }
   async function loadContours() {
-    const E = M.esri, t0 = now();
+    const E = M.esri, t0 = now(), gen = M.gen;
     if (M.layers.contour) { M.map.remove(M.layers.contour); M.layers.contour = null; }
     renderStamp();
     if (M.contour === 'off') { diag('contours', 'off'); return; }
+    const c = svc().contours;
+    if (!c) { diag('contours', 'none here', `no contours for ${svc().name} yet`); return; }
     const want = M.contour;
     try {
-      const ids = await resolveContourIds();
-      const id = ids[want];
-      const fl = new E.FeatureLayer({ url: `${CFG.contours}/${id}`, opacity: 0.95, minScale: CFG.dynamicMinScale, maxScale: 0,
+      const { id, where } = await contourSpec(c, want);
+      const fl = new E.FeatureLayer({ url: `${c.url}/${id}`, opacity: 0.95, minScale: CFG.dynamicMinScale, maxScale: 0, definitionExpression: where || undefined,
         renderer: { type: 'simple', symbol: { type: 'simple-line', color: CFG.contourLine.color, width: CFG.contourLine.width } } });
       await withTimeout(fl.load(), CFG.timeouts.layer, 'Contours');
       const q = fl.capabilities && fl.capabilities.query;
       if (q && q.supportsQuantization === false) throw new Error('the server can’t simplify contours');
       const elev = (fl.fields || []).find(f => /small-integer|integer|single|double|long/.test(String(f.type)) && /elev|contour|height|^alt$|value|^z$/i.test(f.name));
       if (elev) { fl.labelingInfo = [{ labelExpressionInfo: { expression: `Text(Round($feature.${elev.name}, 1)) + ' m'` }, symbol: { type: 'text', color: [40, 30, 15], haloColor: [255, 255, 255, 0.9], haloSize: 1, font: { size: 9, weight: 'bold' } }, minScale: 8000, maxScale: 0, labelPlacement: 'center-along' }]; fl.labelsVisible = true; }
-      if (want !== M.contour) return;
+      if (want !== M.contour || stale(gen)) return;
       M.layers.contour = fl; addOrdered(fl, 'contour');
-      diag('contours', 'loaded', `${want} m, sublayer ${id}`, now() - t0);
+      diag('contours', 'loaded', `${want} m, sublayer ${id}${where ? `, ${where}` : ''}`, now() - t0);
     } catch (e) {
       try {
-        const ids = await resolveContourIds();
-        const subs = ['1', '5', '10'].filter(k => ids[k] != null).map(k => ({ id: ids[k], visible: k === want }));
-        const l = new E.MapImageLayer({ url: CFG.contours, opacity: 0.7, minScale: CFG.dynamicMinScale, maxScale: 0, imageFormat: 'png8', dpi: 96, sublayers: subs });
+        const { id, where } = await contourSpec(c, want);
+        const l = new E.MapImageLayer({ url: c.url, opacity: 0.7, minScale: CFG.dynamicMinScale, maxScale: 0, imageFormat: 'png8', dpi: 96,
+          sublayers: [Object.assign({ id, visible: true }, where ? { definitionExpression: where } : {})] });
         await withTimeout(l.load(), CFG.timeouts.layer, 'Contours (server-drawn)');
-        if (want !== M.contour) return;
+        if (want !== M.contour || stale(gen)) return;
         M.layers.contour = l; addOrdered(l, 'contour');
         diag('contours', 'loaded', `${want} m, server-drawn (${e.message})`, now() - t0);
       } catch (e2) { diag('contours', e2.isTimeout ? 'timed out' : 'failed', e2.message, now() - t0); banner(`Contours didn’t load (${e2.message}).`, 'warn'); }
@@ -528,20 +599,21 @@
   // v1's resolver: the cadastre's own road sublayer if it has one, else the
   // parcel layer filtered for road parcels — validated near the site, with the
   // intersection parcels added so the reserve reads continuous.
-  async function resolveRoad() {
+  async function resolveRoad(cad) {
+    if (cad.road && cad.road !== 'resolve') return cad.road;   // the state names its road layer outright
     try {
-      const j = await getJson(CFG.cadastre + '?f=json', 'Cadastre layers');
+      const j = await getJson(cad.url + '?f=json', 'Cadastre layers');
       const env = envelopeKm(CFG.roadProbeKm);
       for (const l of (j.layers || []).filter(l => {
         const n = String(l.name || '').toLowerCase();
         return CFG.roadSublayerNames.some(k => n.includes(k)) && (!l.geometryType || l.geometryType === 'esriGeometryPolygon') && !/label|annotation|centre|center|\bline\b|text|rail/.test(n);
       })) {
         let c = null;
-        try { c = await countParcels(`${CFG.cadastre}/${l.id}`, '1=1', env); } catch (_) { /* next */ }
+        try { c = await countParcels(`${cad.url}/${l.id}`, '1=1', env); } catch (_) { /* next */ }
         if (c > 0) return { sublayer: l.id, where: '1=1', source: `road sublayer "${l.name}"` };
       }
     } catch (e) { log(`Cadastre layer list: ${e.message}`); }
-    const base = `${CFG.cadastre}/${CFG.cadastreParcelsSublayer}`;
+    const base = `${cad.url}/${cad.parcels}`;
     let fields = [];
     try { fields = ((await getJson(base + '?f=json', 'Cadastre schema')).fields || []).map(f => String(f.name)); }
     catch (e) { log(`Cadastre schema: ${e.message}`); return null; }
@@ -558,20 +630,23 @@
       const n = await countParcels(base, iw, env);
       if (n > 0 && !(hit.count > 0 && n > hit.count * CFG.roadIntersectionMaxRatio)) hit.where = `(${hit.where}) OR (${iw})`;
     } catch (_) { /* intersections left out */ }
-    return { sublayer: CFG.cadastreParcelsSublayer, where: hit.where, source: `parcel filter ${hit.where}` };
+    return { sublayer: cad.parcels, where: hit.where, source: `parcel filter ${hit.where}` };
   }
   async function loadRoad() {
-    const E = M.esri, t0 = now();
+    const E = M.esri, t0 = now(), gen = M.gen, cad = svc().cadastre;
+    if (!cad) { diag('road', 'none here', `no cadastre for ${svc().name} yet`); return; }
     try {
-      const road = await resolveRoad();
+      const road = await resolveRoad(cad);
+      if (stale(gen)) return;
       if (!road) { diag('road', 'withheld', 'road parcels could not be resolved'); banner('Road reserve hidden: the cadastre’s road parcels couldn’t be resolved here.', 'warn'); return; }
-      const url = `${CFG.cadastre}/${road.sublayer}`, o = CFG.roadOutline;
+      const url = `${cad.url}/${road.sublayer}`, o = CFG.roadOutline;
       const fill = (color, outline) => ({ type: 'simple', symbol: { type: 'simple-fill', color, outline: outline || null } });
       const pass = (renderer, extra) => new E.FeatureLayer(Object.assign({ url, definitionExpression: road.where, minScale: CFG.roadMinScale, maxScale: 0, renderer }, extra || {}));
       // Three passes in a group outline the reserve as ONE shape (v1's A8): no
       // seams across the road at every intersection.
       const sandy = pass(fill(CFG.roadFill, null));
       await withTimeout(sandy.load(), CFG.timeouts.layer, 'Road reserve');
+      if (stale(gen)) return;
       const grp = new E.GroupLayer({ title: 'Road reserve', layers: [
         pass(fill(o.color, { color: o.color, width: o.width * 2 })),
         pass(fill([0, 0, 0, 1], null), { blendMode: 'destination-out' }),
@@ -582,32 +657,36 @@
     } catch (e) { diag('road', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); banner(`Road reserve didn’t load (${e.message}).`, 'warn'); }
   }
   async function loadParcels() {
-    const E = M.esri, t0 = now();
+    const E = M.esri, t0 = now(), gen = M.gen, cad = svc().cadastre;
+    if (!cad) { diag('parcels', 'none here', `no cadastre for ${svc().name} yet`); return; }
     try {
-      const l = new E.FeatureLayer({ url: `${CFG.cadastre}/${CFG.cadastreParcelsSublayer}`, title: 'Property boundaries',
-        minScale: CFG.parcelMinScale, maxScale: 0, outFields: ['lot', 'plan'], popupEnabled: false,
+      const l = new E.FeatureLayer({ url: `${cad.url}/${cad.parcels}`, title: 'Property boundaries',
+        minScale: CFG.parcelMinScale, maxScale: 0, outFields: [cad.lot, cad.plan], popupEnabled: false,
         renderer: { type: 'simple', symbol: { type: 'simple-fill', color: [0, 0, 0, 0], outline: CFG.parcelLine } },
         labelsVisible: true,
-        labelingInfo: [{ labelExpressionInfo: { expression: "IIf(IsEmpty($feature.lot), '', 'Lot ' + $feature.lot + TextFormatting.NewLine + $feature.plan)" },
+        labelingInfo: [{ labelExpressionInfo: { expression: `IIf(IsEmpty($feature.${cad.lot}), '', 'Lot ' + $feature.${cad.lot} + TextFormatting.NewLine + $feature.${cad.plan})` },
           symbol: { type: 'text', color: [255, 235, 90], haloColor: [30, 25, 0, 0.85], haloSize: 1.2, font: { size: 9, weight: 'bold' } },
           labelPlacement: 'always-horizontal', deconflictionStrategy: 'static', minScale: CFG.parcelLabelMinScale, maxScale: 0 }] });
       await withTimeout(l.load(), CFG.timeouts.layer, 'Property boundaries');
+      if (stale(gen)) return;
       l.visible = M.on.parcels;
       M.layers.parcels = l; addOrdered(l, 'parcels');
-      diag('parcels', 'loaded', `sublayer ${CFG.cadastreParcelsSublayer}`, now() - t0);
+      diag('parcels', 'loaded', `sublayer ${cad.parcels}`, now() - t0);
     } catch (e) { diag('parcels', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); banner(`Property boundaries didn’t load (${e.message}).`, 'warn'); }
   }
   async function loadRail() {
-    const E = M.esri, t0 = now();
+    const E = M.esri, t0 = now(), gen = M.gen, rail = svc().rail;
+    if (!rail) { diag('rail', 'none here', `no rail layer for ${svc().name} yet`); return; }
     try {
-      let ids = null;
-      try {
-        const j = await getJson(CFG.otherTransport + '?f=json', 'Rail schema');
+      let ids = rail.sublayers ? rail.sublayers.slice() : null;
+      if (rail.resolve) try {
+        const j = await getJson(rail.url + '?f=json', 'Rail schema');
         ids = (j.layers || []).filter(l => !(Array.isArray(l.subLayerIds) && l.subLayerIds.length) && CFG.railInclude.test(l.name || '') && !CFG.railExclude.test(l.name || '')).map(l => l.id);
       } catch (_) { /* fallback ids */ }
-      if (!ids || !ids.length) ids = CFG.railSublayersFallback.slice();
-      const l = new E.MapImageLayer({ url: CFG.otherTransport, sublayers: ids.map(id => ({ id, visible: true })) });
+      if (!ids || !ids.length) ids = (rail.fallback || []).slice();
+      const l = new E.MapImageLayer({ url: rail.url, sublayers: ids.map(id => ({ id, visible: true })) });
       await withTimeout(l.load(), CFG.timeouts.layer, 'Rail');
+      if (stale(gen)) return;
       l.visible = M.on.rail;
       M.layers.rail = l; addOrdered(l, 'rail');
       diag('rail', 'loaded', `sublayers ${ids.join(', ')}`, now() - t0);
@@ -638,10 +717,10 @@
   const near = (a, b) => U().haversineM(a, b);
   const away = (a, b) => `${U().fmtDist(near(a, b))} ${U().compass(U().bearingDeg(a, b))}`;
 
-  let surveyLayers = null;
-  async function surveySublayers() {
-    if (surveyLayers) return surveyLayers;
-    const j = await getJson(CFG.survey + '/layers?f=json', 'Survey control layers', CFG.timeouts.query);
+  const surveyLayers = {};
+  async function surveySublayers(mc) {
+    if (surveyLayers[mc.url]) return surveyLayers[mc.url];
+    const j = await getJson(mc.url + '/layers?f=json', 'Survey control layers', CFG.timeouts.query);
     const out = [];
     (j.layers || []).forEach(l => {
       const name = l.name || '';
@@ -656,19 +735,51 @@
       if (!f.id) return;
       out.push({ id: l.id, cors, fields: f });
     });
-    surveyLayers = out;
+    surveyLayers[mc.url] = out;
     return out;
   }
+  // The state's survey marks near a point: [] where the state has none listed here, null when they couldn't be asked.
   async function fetchMarks(a) {
+    const mc = svc().marks;
+    if (!mc) { diag('marks', 'none here', `no survey marks for ${svc().name} yet`); return []; }
+    return mc.kind === 'nsw' ? fetchMarksNsw(a, mc) : fetchMarksQld(a, mc);
+  }
+  const nearestMarks = (a, list) => list.map(m => Object.assign(m, { d: near(a, m) })).filter(m => m.d <= CFG.marks.radiusM)
+    .sort((x, y) => x.d - y.d).slice(0, CFG.marks.max)
+    .map((m, i) => Object.assign(m, { ref: `S${i + 1}`, away: away(a, m), good: !/not found|damaged|disturbed|destroyed/i.test(m.condition) }));
+  // NSW's survey marks (SCIMS, GDA2020): marks recorded destroyed are left out.
+  const NSW_MARK_STATUS = { N: 'Not found', D: 'Destroyed' };
+  async function fetchMarksNsw(a, mc) {
     const t0 = now();
     try {
-      const subs = await surveySublayers();
+      const b = boxM(a, CFG.marks.radiusM);
+      const params = new URLSearchParams({ where: "markstatus IS NULL OR markstatus <> 'D'", geometry: `${b.w},${b.s},${b.e},${b.n}`, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326',
+        spatialRel: 'esriSpatialRelIntersects', outFields: 'marktype,marknumber,markstatus,ahdheight_label,trigname', returnGeometry: 'true', f: 'json' });
+      const j = await getJson(`${mc.url}/query?${params}`, 'Survey marks', CFG.timeouts.query);
+      if (!j || j.error || !Array.isArray(j.features)) throw new Error((j && j.error && j.error.message) || 'the survey register gave no usable answer');
+      const list = [];
+      j.features.forEach(ft => {
+        const at = ft.attributes || {}, g = ft.geometry || {};
+        if (at.marknumber == null || g.x == null) return;
+        const type = String(at.marktype || '').trim(), ahd = parseFloat(at.ahdheight_label);
+        list.push({ id: `${type}${at.marknumber}`, name: `${type} ${at.marknumber}${at.trigname ? ` (${String(at.trigname).trim()})` : ''}`, lat: g.y, lon: g.x,
+          ahd: isFinite(ahd) ? ahd : null, condition: NSW_MARK_STATUS[String(at.markstatus || '').toUpperCase()] || '', lastVisit: '', report: '', type });
+      });
+      const out = nearestMarks(a, list);
+      diag('marks', 'loaded', `${out.length} within ${U().fmtDist(CFG.marks.radiusM)}`, now() - t0);
+      return out;
+    } catch (e) { diag('marks', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); return null; }
+  }
+  async function fetchMarksQld(a, mc) {
+    const t0 = now();
+    try {
+      const subs = await surveySublayers(mc);
       const b = boxM(a, CFG.marks.radiusM);
       const all = await Promise.all(subs.map(sl => {
         const f = sl.fields, outFields = Object.values(f).filter(Boolean).join(',');
         const params = new URLSearchParams({ where: '1=1', geometry: `${b.w},${b.s},${b.e},${b.n}`, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326',
           spatialRel: 'esriSpatialRelIntersects', outFields, returnGeometry: 'true', f: 'json' });   // no resultRecordCount: this server answers it with nothing
-        return getJson(`${CFG.survey}/${sl.id}/query?${params}`, 'Survey marks', CFG.timeouts.query)
+        return getJson(`${mc.url}/${sl.id}/query?${params}`, 'Survey marks', CFG.timeouts.query)
           .then(j => (j.features || []).map(ft => ({ sl, a: ft.attributes || {}, g: ft.geometry || {} }))).catch(() => []);
       }));
       const byId = new Map();
@@ -679,7 +790,7 @@
         const prev = byId.get(String(id));
         if (prev && (prev.ahd != null || ahd == null)) return;
         let report = f.report ? at[f.report] : null;
-        if (!report || String(report).indexOf(CFG.surveyReportBase) !== 0) report = `${CFG.surveyReportBase}SCR${String(id).padStart(6, '0')}.pdf`;
+        if (!report || String(report).indexOf(mc.reportBase) !== 0) report = `${mc.reportBase}SCR${String(id).padStart(6, '0')}.pdf`;
         const v = f.visit ? at[f.visit] : null;
         let lastVisit = '';
         if (v) { const d = new Date(Number(v)); if (!isNaN(d)) lastVisit = `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`; }
@@ -688,9 +799,7 @@
           condition: cond ? cond.charAt(0).toUpperCase() + cond.slice(1).toLowerCase() : '', lastVisit, report,
           type: f.type ? String(at[f.type] || '') : '' });
       });
-      const list = [...byId.values()].map(m => Object.assign(m, { d: near(a, m) })).filter(m => m.d <= CFG.marks.radiusM)
-        .sort((x, y) => x.d - y.d).slice(0, CFG.marks.max)
-        .map((m, i) => Object.assign(m, { ref: `S${i + 1}`, away: away(a, m), good: !/not found|damaged|disturbed|destroyed/i.test(m.condition) }));
+      const list = nearestMarks(a, [...byId.values()]);
       diag('marks', 'loaded', `${list.length} within ${U().fmtDist(CFG.marks.radiusM)}`, now() - t0);
       return list;
     } catch (e) { diag('marks', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); return null; }
@@ -702,15 +811,75 @@
     catch (_) { subCache[url + re] = fallback; }
     return subCache[url + re];
   }
+  // The state's bridges near a point: [] where the state has none listed here, null when they couldn't be asked.
   async function fetchBridges(a) {
+    const bc = svc().bridges;
+    if (!bc) { diag('bridges', 'none here', `no bridge data for ${svc().name} yet`); return []; }
+    return bc.kind === 'nsw' ? fetchBridgesNsw(a, bc) : fetchBridgesQld(a, bc);
+  }
+  // The point halfway along a run of points, by length.
+  function midway(pts) {
+    let total = 0, run = 0, mid = pts[0];
+    for (let i = 1; i < pts.length; i++) total += near(pts[i - 1], pts[i]);
+    for (let i = 1; i < pts.length; i++) {
+      const d = near(pts[i - 1], pts[i]);
+      if (d > 0 && run + d >= total / 2) { const t = (total / 2 - run) / d; mid = { lat: pts[i - 1].lat + t * (pts[i].lat - pts[i - 1].lat), lon: pts[i - 1].lon + t * (pts[i].lon - pts[i - 1].lon) }; break; }
+      run += d;
+    }
+    return mid;
+  }
+  const linesOf = g => (!g ? [] : g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []).filter(l => l && l.length);
+  const titleCase = t => String(t || '').toLowerCase().replace(/(^|[\s\-'(/])([a-z])/g, (m, p, c) => p + c.toUpperCase()).replace(/\bMc([a-z])/g, (m, c) => 'Mc' + c.toUpperCase());
+  // How far: to the nearest of a structure's points, or anywhere along a
+  // bridge's line (a station at one end of a long bridge is at the bridge);
+  // which way: to its marker. The nearest few within reach.
+  function bridgesNear(a, list) {
+    const dist = br => (br.paths ? Math.min(...br.paths.map(l => toLineM(a, l))) : Math.min(...br.pts.map(p => near(a, p))));
+    return list.map(br => { const d = dist(br); return Object.assign(br, { d, away: `${U().fmtDist(d)} ${U().compass(U().bearingDeg(a, br))}`, contact: null, asked: false, ref: null }, br.road ? {} : { road: null }); })
+      .filter(br => br.d <= CFG.bridges.radiusM).sort((x, y) => x.d - y.d).slice(0, CFG.bridges.max);
+  }
+  const NSW_HIERARCHY = { 1: 'motorway', 2: 'primary road', 3: 'arterial road', 4: 'sub-arterial road', 5: 'distributor road', 6: 'local road', 7: 'lane', 8: 'vehicle track', 9: 'path', 10: 'busway', 11: 'access way' };
+  // NSW: the road segments NSW Spatial Services marks as on a bridge (roadontype 2),
+  // a dual carriageway's two lines and a bridge's pieces joined into one bridge.
+  async function fetchBridgesNsw(a, bc) {
     const t0 = now();
     try {
       const b = boxM(a, CFG.bridges.radiusM);
-      const [tid, qid] = await Promise.all([sublayerId(CFG.stateRoads, /^state controlled bridge$/i, 3), sublayerId(CFG.roadsAndTracks, /^bridges$/i, 22)]);
+      const j = await getJson(`${bc.roads}/query?${new URLSearchParams({ where: 'roadontype = 2 AND operationalstatus IN (1, 2) AND classsubtype <> 8',
+        geometry: `${b.w},${b.s},${b.e},${b.n}`, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects',
+        outFields: 'objectid,classsubtype,roadnamebase,roadnametype,roadnamesuffix,functionhierarchy', returnGeometry: 'true', geometryPrecision: '6', f: 'geojson' })}`, 'Bridges', CFG.timeouts.query);
+      if (!j || j.error || !Array.isArray(j.features)) throw new Error((j && j.error && j.error.message) || 'the road data gave no usable answer');
+      const groups = [];
+      j.features.forEach(f => {
+        const paths = linesOf(f.geometry); if (!paths.length) return;
+        const p = f.properties || {};
+        const name = titleCase([p.roadnamebase, p.roadnametype, p.roadnamesuffix].filter(Boolean).join(' ').trim());
+        const pts = paths.flat().map(([lon, lat]) => ({ lat, lon }));
+        const foot = Number(p.classsubtype) === 6;
+        const same = groups.find(g => g.name === name && g.foot === foot && pts.some(x => g.pts.some(y => near(x, y) <= CFG.bridges.mergeM)));
+        if (same) { same.paths.push(...paths); same.pts.push(...pts); same.ids.push(p.objectid); return; }
+        groups.push({ name, foot, hier: NSW_HIERARCHY[p.functionhierarchy] || '', paths, pts, ids: [p.objectid] });
+      });
+      const list = groups.map(g => {
+        const longest = g.paths.reduce((x, l) => (l.length > x.length ? l : x), g.paths[0]);
+        const mid = midway(longest.map(([lon, lat]) => ({ lat, lon })));
+        return { kind: 'nsw', key: `n${g.ids.sort((x, y) => x - y)[0]}`, name: '', type: g.foot ? 'Footbridge' : 'Road bridge', lat: mid.lat, lon: mid.lon, pts: g.pts, paths: g.paths,
+          roads: [], road: { name: g.name, hier: g.hier, cls: null } };
+      });
+      const out = bridgesNear(a, list);
+      diag('bridges', 'loaded', `${out.length} within ${U().fmtDist(CFG.bridges.radiusM)}`, now() - t0);
+      return out;
+    } catch (e) { diag('bridges', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); return null; }
+  }
+  async function fetchBridgesQld(a, bc) {
+    const t0 = now();
+    try {
+      const b = boxM(a, CFG.bridges.radiusM);
+      const [tid, qid] = await Promise.all([sublayerId(bc.stateRoads, /^state controlled bridge$/i, 3), sublayerId(bc.roadsAndTracks, /^bridges$/i, 22)]);
       const q = (url, id, where, fields) => getJson(`${url}/${id}/query?${new URLSearchParams({ where, geometry: `${b.w},${b.s},${b.e},${b.n}`, geometryType: 'esriGeometryEnvelope',
         inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: 'true', geometryPrecision: '6', f: 'geojson' })}`, 'Bridges', CFG.timeouts.query).catch(() => null);
-      const [tj, qj] = await Promise.all([q(CFG.stateRoads, tid, '1=1', 'name,struc_id,struc_type,cons_type,cons_mtrl,rsect_name,road_code'),
-        q(CFG.roadsAndTracks, qid, "operational_status NOT IN ('Dismantled','Proposed')", 'objectid,name,feature_type,operational_status,additional_names')]);
+      const [tj, qj] = await Promise.all([q(bc.stateRoads, tid, '1=1', 'name,struc_id,struc_type,cons_type,cons_mtrl,rsect_name,road_code'),
+        q(bc.roadsAndTracks, qid, "operational_status NOT IN ('Dismantled','Proposed')", 'objectid,name,feature_type,operational_status,additional_names')]);
       if (!tj && !qj) throw new Error('the bridge registers didn’t answer');
       const str = v => (v == null ? '' : String(v).trim());
       // One per structure on TMR's register (its carriageway points averaged),
@@ -740,21 +909,10 @@
         const same = list.find(t => t.kind === 'tmr' && pts.some(x => near(x, t) <= CFG.bridges.mergeM));
         if (same) { if (!same.name && name) same.name = name; return; }   // the same bridge
         // Its marker halfway along it, by length.
-        let total = 0, run = 0, mid = pts[0];
-        for (let i = 1; i < pts.length; i++) total += near(pts[i - 1], pts[i]);
-        for (let i = 1; i < pts.length; i++) {
-          const d = near(pts[i - 1], pts[i]);
-          if (d > 0 && run + d >= total / 2) { const t = (total / 2 - run) / d; mid = { lat: pts[i - 1].lat + t * (pts[i].lat - pts[i - 1].lat), lon: pts[i - 1].lon + t * (pts[i].lon - pts[i - 1].lon) }; break; }
-          run += d;
-        }
+        const mid = midway(pts);
         list.push({ kind: 'qrt', key: `q${p.objectid != null ? p.objectid : `${mid.lat},${mid.lon}`}`, name, type: str(p.feature_type) || 'Road bridge', lat: mid.lat, lon: mid.lon, pts, paths, roads: [] });
       });
-      // How far: to the nearest of a structure's points, or anywhere along a
-      // bridge's line (a station at one end of a long bridge is at the bridge);
-      // which way: to its marker.
-      const dist = br => (br.paths ? Math.min(...br.paths.map(l => toLineM(a, l))) : Math.min(...br.pts.map(p => near(a, p))));
-      const out = list.map(br => { const d = dist(br); return Object.assign(br, { d, away: `${U().fmtDist(d)} ${U().compass(U().bearingDeg(a, br))}`, road: null, contact: null, asked: false, ref: null }); })
-        .filter(br => br.d <= CFG.bridges.radiusM).sort((x, y) => x.d - y.d).slice(0, CFG.bridges.max);
+      const out = bridgesNear(a, list);
       diag('bridges', 'loaded', `${out.length} within ${U().fmtDist(CFG.bridges.radiusM)}`, now() - t0);
       return out;
     } catch (e) { diag('bridges', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); return null; }
@@ -784,8 +942,9 @@
   // passing under it is near the middle only).
   async function roadCarried(br) {
     const lons = br.pts.map(p => p.lon), lats = br.pts.map(p => p.lat), pad = 0.0003;
-    const id = await sublayerId(CFG.roadsAndTracks, /^roads and tracks$/i, 10);
-    const j = await getJson(`${CFG.roadsAndTracks}/${id}/query?${new URLSearchParams({ where: ROAD_WHERE,
+    const rt = svc().bridges.roadsAndTracks;
+    const id = await sublayerId(rt, /^roads and tracks$/i, 10);
+    const j = await getJson(`${rt}/${id}/query?${new URLSearchParams({ where: ROAD_WHERE,
       geometry: `${Math.min(...lons) - pad},${Math.min(...lats) - pad},${Math.max(...lons) + pad},${Math.max(...lats) + pad}`, geometryType: 'esriGeometryEnvelope',
       inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', returnGeometry: 'true', geometryPrecision: '6', f: 'geojson',
       outFields: 'road_name_full,class,road_owner,scr_indicator,lga_name_left,lga_name_right' })}`, 'Roads', CFG.timeouts.query);
@@ -810,7 +969,7 @@
   function contactsAt(lat, lon) {
     const k = `${lat.toFixed(3)},${lon.toFixed(3)}`;
     if (!lookups.has(k)) {
-      lookups.set(k, getJson(`${CFG.roadLookup}?lat=${lat.toFixed(6)}&lng=${lon.toFixed(6)}`, 'Road lookup', CFG.timeouts.query).then(list => {
+      lookups.set(k, getJson(`${svc().bridges.roadLookup}?lat=${lat.toFixed(6)}&lng=${lon.toFixed(6)}`, 'Road lookup', CFG.timeouts.query).then(list => {
         if (!Array.isArray(list)) throw new Error('the road lookup answered with something unreadable');
         const out = {};
         list.forEach(c => {
@@ -826,16 +985,80 @@
     }
     return lookups.get(k);
   }
+  /* NSW: whose road a bridge carries. A State road on Transport for NSW's road
+     categorisation is TfNSW's; a Regional road the council's (State-funded);
+     any other the council's, unless it's in a national park or State forest.
+     A categorised road matches only if its line runs within ~30 m of both of
+     the bridge's ends and its middle, the same way as the bridge (a highway
+     passing under a local road's overpass doesn't). Names aren't compared:
+     the list often names a section differently ("New Grafton" for the bridge
+     NSW's road data calls Shirley Adams Way). */
+  // The direction (0–180°, either way along it) of the piece of a line nearest a point.
+  function lineDir(p, lines) {
+    let best = Infinity, dir = null;
+    lines.forEach(l => { for (let i = 1; i < l.length; i++) { const d = toLineM(p, [l[i - 1], l[i]]); if (d < best) { best = d; dir = U().bearingDeg({ lat: l[i - 1][1], lon: l[i - 1][0] }, { lat: l[i][1], lon: l[i][0] }) % 180; } } });
+    return dir;
+  }
+  const sameWay = (a, b) => a != null && b != null && Math.min(Math.abs(a - b), 180 - Math.abs(a - b)) <= 30;
+  async function councilAt(bc, lat, lon) {
+    const ask = (layer, fields) => getJson(`${bc.admin}/${layer}/query?${new URLSearchParams({ where: '1=1', geometry: `${lon},${lat}`, geometryType: 'esriGeometryPoint', inSR: '4326',
+      spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: 'false', f: 'json' })}`, 'Boundaries', CFG.timeouts.query).then(j => (j && j.features) || []).catch(() => null);
+    const [lga, park, forest] = await Promise.all([ask(bc.lga, 'councilname,lganame'), ask(bc.npws, '*'), ask(bc.forest, '*')]);
+    const l = lga && lga[0] ? lga[0].attributes || {} : null;
+    return { council: l ? titleCase(l.councilname || `${l.lganame} Council`) : '', park: !!(park && park.length), forest: !!(forest && forest.length) };
+  }
+  async function roadClassNsw(br) {
+    const bc = svc().bridges, r = Object.assign({}, br.road);
+    const lons = br.pts.map(p => p.lon), lats = br.pts.map(p => p.lat), pad = 0.0005;
+    const probe = [br.pts[0], { lat: br.lat, lon: br.lon }, br.pts[br.pts.length - 1]];
+    const ask = layer => getJson(`${bc.categorised}/${layer}/query?${new URLSearchParams({ where: '1=1',
+      geometry: `${Math.min(...lons) - pad},${Math.min(...lats) - pad},${Math.max(...lons) + pad},${Math.max(...lats) + pad}`, geometryType: 'esriGeometryEnvelope',
+      inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', returnGeometry: 'true', geometryPrecision: '6', f: 'geojson',
+      outFields: 'road_number,road_name,admin_class' })}`, 'Road categories', CFG.timeouts.query);
+    const [stateJ, regionalJ, where] = await Promise.all([ask(0).catch(() => null), ask(1).catch(() => null), councilAt(bc, br.lat, br.lon)]);
+    const ends = [br.pts[0], br.pts[br.pts.length - 1]], span = near(ends[0], ends[1]);
+    const brDir = span > 5 ? U().bearingDeg(ends[0], ends[1]) % 180 : null;
+    // Of the categorised road pieces round the bridge, one that runs along it.
+    const match = j => {
+      const roads = new Map();
+      ((j || {}).features || []).forEach(f => { const p = f.properties || {}, k = p.road_number || p.road_name || ''; if (!roads.has(k)) roads.set(k, { props: p, lines: [] }); roads.get(k).lines.push(...linesOf(f.geometry)); });
+      return [...roads.values()].find(rd => rd.lines.length && Math.max(...probe.map(p => Math.min(...rd.lines.map(l => toLineM(p, l))))) <= CFG.bridges.categoryM
+        && (brDir == null || sameWay(brDir, lineDir(probe[1], rd.lines)))) || null;
+    };
+    const st = match(stateJ), rg = st ? null : match(regionalJ);
+    r.lga = where.council;
+    r.failed = !stateJ && !regionalJ;
+    if (st) { r.cls = 'tmr'; r.category = 'State'; r.number = String(st.props.road_number || '').replace(/^0+/, ''); }
+    else if (rg) { r.cls = 'council'; r.category = 'Regional'; r.number = String(rg.props.road_number || '').replace(/^0+/, ''); }
+    else if (where.park) r.cls = 'park';
+    else if (where.forest) r.cls = 'forest';
+    else r.cls = r.failed ? 'unknown' : 'local';
+    return r;
+  }
   // Fill in each bridge's road and contacts; the list is redrawn as they land.
   async function enrichBridges(list) {
     await Promise.all(list.map(async br => {
+      if (br.kind === 'nsw') { br.road = await roadClassNsw(br).catch(() => Object.assign({}, br.road, { cls: 'unknown', failed: true })); br.asked = true; return; }
       const [road, contact] = await Promise.all([br.kind === 'qrt' ? roadCarried(br).catch(() => null) : Promise.resolve(null), contactsAt(br.lat, br.lon)]);
       br.road = road; br.contact = contact; br.asked = true;
     }));
   }
   const cap = t => (t ? t[0].toUpperCase() + t.slice(1) : t);
   // Who manages a bridge, in a few words (who), and why (the basis for it).
+  function ownerOfNsw(b) {
+    const bc = svc().bridges || {}, r = b.road || {}, council = r.lga || 'the council', road = r.name || 'an unnamed road';
+    if (!b.asked) return { cls: 'council', who: `Normally ${council}`, why: 'Working out whose road it carries…' };
+    switch (r.cls) {
+      case 'tmr': return { cls: 'tmr', who: 'Transport for NSW', why: `It carries ${road}, a State road${r.number ? ` (road ${r.number})` : ''} on Transport for NSW’s road list` };
+      case 'council': return { cls: 'council', who: council, why: `It carries ${road}, a Regional road${r.number ? ` (road ${r.number})` : ''} — the council’s, with State funding` };
+      case 'park': return { cls: 'park', who: bc.parks || 'NSW National Parks and Wildlife Service', why: `It carries ${road}, in a national park or reserve` };
+      case 'forest': return { cls: 'park', who: bc.forests || 'Forestry Corporation of NSW', why: `It carries ${road}, in a State forest` };
+      case 'local': return { cls: 'council', who: `Normally ${council}`, why: `It carries ${road}, not a State or Regional road — normally the council’s (a private road is the landholder’s)` };
+      default: return { cls: 'unknown', who: `Normally ${council}`, why: `It carries ${road} — Transport for NSW’s road list didn’t answer, so whether it’s a State road isn’t known` };
+    }
+  }
   function ownerOf(b) {
+    if (b.kind === 'nsw') return ownerOfNsw(b);
     const r = b.road && !b.road.none ? b.road : null;
     const local = b.contact && b.contact.local ? b.contact.local.name : '';
     const council = local || (r && r.lga ? `${r.lga} Council` : 'the council');
@@ -847,7 +1070,7 @@
       case 'tmr': return { cls: 'tmr', who: 'Transport and Main Roads', why: `${not}: ${road}, a State-controlled road` };
       case 'council': return { cls: 'council', who: council, why: `${not}: ${road}, the council’s as the State records it` };
       case 'unknown': return { cls: 'unknown', who: `${council}, or private`, why: `${not}: ${road}, not State-controlled — the State hasn’t recorded whether it’s the council’s or private` };
-      case 'park': return { cls: 'park', who: 'Queensland Parks and Wildlife Service', why: `${not}: ${road}, in a national park or State forest` };
+      case 'park': return { cls: 'park', who: (svc().bridges || {}).parks || 'Queensland Parks and Wildlife Service', why: `${not}: ${road}, in a national park or State forest` };
       case 'private': return { cls: 'private', who: 'Private — the owner of the land it crosses', why: `${not}: ${road}, a private road` };
       default: return { cls: 'other', who: cap(OTHER_BODY[r.owner] || 'another public body'), why: `${not}: ${road}` };
     }
@@ -870,7 +1093,10 @@
     const kind = cap(String(b.type || 'Road bridge').toLowerCase());
     return r ? `${kind} on ${r}` : kind;
   }
+  // A bridge the State's road authority manages (drawn darker red).
+  const stateBridge = b => b.kind === 'tmr' || (b.kind === 'nsw' && b.road && b.road.cls === 'tmr');
   function bridgeWhat(b) {
+    if (b.kind === 'nsw') return [b.road && b.road.category ? `${b.road.category} road` : '', b.road && b.road.hier ? cap(b.road.hier) : ''].filter(Boolean).join(' · ');
     if (b.kind === 'tmr') {
       const roads = b.roads.map(r => (r.on && r.over ? `on and over ${r.name}` : r.over ? `over ${r.name}` : `carries ${r.name}`));
       return [b.struc ? `Structure ${b.struc}` : '', b.build, ...roads].filter(Boolean).join(' · ');
@@ -947,6 +1173,9 @@
   // Keep what the Word copy and the playbook need in the session.
   function storeNear() {
     const s = M.app.session;
+    // Which state's data the tables come from, for their credit lines in Word.
+    s.map.region = M.region || '';
+    s.map.credits = { marks: (svc().marks || {}).credit || '', bridges: (svc().bridges || {}).note || '' };
     s.map.marks = marksOn() ? M.marks.map(m => ({ id: m.id, ref: m.ref, name: m.name, lat: m.lat, lon: m.lon, ahd: m.ahd, condition: m.condition, lastVisit: m.lastVisit, report: m.report, away: m.away })) : [];
     // Only the bridges on the map (BR1…), as the picture shows them.
     s.map.bridges = M.shown.map(b => { const o = ownerOf(b), c = contactOf(b); return { ref: b.ref, kind: b.kind, title: bridgeTitle(b), what: bridgeWhat(b),
@@ -1007,7 +1236,7 @@
     changedPicture();
     const L = M.gl.bridges; L.removeAll();
     if (!M.on.bridges) return;
-    const col = b => (b.kind === 'tmr' ? [128, 0, 32, 1] : [110, 76, 60, 1]);
+    const col = b => (stateBridge(b) ? [128, 0, 32, 1] : [110, 76, 60, 1]);
     // A Roads and Tracks bridge is a line: its span is drawn, so the bridge
     // shows where the road reserve stops at a creek's banks.
     M.bridges.forEach(b => (b.paths || []).forEach(path => {
@@ -1239,13 +1468,13 @@
   }
 
   /* ---------------- framing ---------------- */
-  // Home: the whole of Queensland (a new session, or no station yet).
+  // Home: the whole of Australia (a new session, or no station yet).
   function home() {
     if (!M.ready) return;
-    const q = CFG.qld, W = M.esri.webMercatorUtils;
+    const q = CFG.home, W = M.esri.webMercatorUtils;
     const [x0, y0] = W.lngLatToXY(q.xmin, q.ymin), [x1, y1] = W.lngLatToXY(q.xmax, q.ymax);
     M.view.goTo(new M.esri.Extent({ xmin: x0, ymin: y0, xmax: x1, ymax: y1, spatialReference: { wkid: 3857 } }), { animate: false })
-      .catch(e => log(`Going back to Queensland didn’t finish: ${e && (e.name || e.message)}`));
+      .catch(e => log(`Going back to the whole of Australia didn’t finish: ${e && (e.name || e.message)}`));
   }
   // First framing of a station or page load: every location when Auto-fit is on, else the station.
   const frameStart = () => frame(!!M.on.autofit);
@@ -1350,11 +1579,13 @@
     }
     // Survey marks (water level tables only).
     if (marksWanted()) {
-    el.appendChild(h('h4', null, 'State survey marks ', h('span', { class: 'hint', title: 'Queensland’s survey control (QSpatial). The station’s own Bureau benchmarks are on the Local TBM question.' }, `QSpatial, within ${U().fmtDist(CFG.marks.radiusM)}, nearest ${CFG.marks.max}`)));
+    const mc = svc().marks;
+    el.appendChild(h('h4', null, 'State survey marks ', h('span', { class: 'hint', title: `${svc().name}’s survey control${mc ? ` (${mc.source})` : ''}. The station’s own Bureau benchmarks are on the Local TBM question.` }, `${mc ? mc.source + ', ' : ''}within ${U().fmtDist(CFG.marks.radiusM)}, nearest ${CFG.marks.max}`)));
     if (!M.on.marks) el.appendChild(h('p', { class: 'hint' }, 'Switched off.'));
+    else if (M.anchor && !mc) el.appendChild(h('p', { class: 'hint' }, `Not available for ${svc().name} yet — the page has survey marks for ${RG().covered().map(RG().short).join(' and ')}.`));
     else if (!M.anchor) el.appendChild(h('p', { class: 'hint' }, 'Shown once the station has a location.'));
     else if (M.looking && !M.marks.length) el.appendChild(h('p', { class: 'hint' }, 'Asking the State’s survey register…'));
-    else if (!M.marks.length) el.appendChild(h('p', { class: 'hint' }, M.diag.marks && M.diag.marks.status !== 'loaded' ? `Couldn’t ask the survey register (${M.diag.marks.note}).` : 'None registered within 2 km.'));
+    else if (!M.marks.length && mc) el.appendChild(h('p', { class: 'hint' }, M.diag.marks && M.diag.marks.status !== 'loaded' ? `Couldn’t ask the survey register (${M.diag.marks.note}).` : 'None registered within 2 km.'));
     const hidden = new Set(M.app.session.map.hiddenMarks || []);
     M.on.marks && M.marks.forEach(m => {
       const tick = h('input', { type: 'checkbox', checked: !hidden.has(m.id), title: 'Show on the map and list in the Word copy' });
@@ -1366,18 +1597,20 @@
       });
       el.appendChild(h('div', { class: 'mark' + (m.good ? '' : ' poor'), dataset: { ref: `m-${m.id}` } },
         h('label', { class: 'mark-tick' }, tick, h('b', null, m.ref)),
-        h('div', null, h('a', { href: m.report, target: '_blank', rel: 'noopener', title: 'Survey Control Mark Report (PDF)' }, m.name), ' · ',
+        h('div', null, m.report ? h('a', { href: m.report, target: '_blank', rel: 'noopener', title: 'Survey Control Mark Report (PDF)' }, m.name) : h('span', null, m.name), ' · ',
           m.ahd != null ? `benchmark ${m.ahd} m AHD` : 'no AHD height', h('br'),
           h('span', { class: 'hint' }, [m.condition, m.lastVisit && `last visited ${m.lastVisit}`, m.away].filter(Boolean).join(' · ')))));
     });
     }
     // Bridges: the ones on the map, and who manages each.
-    el.appendChild(h('h4', { title: 'Road bridges on the map (from those within 1 km), numbered BR1… by distance, and who manages each: Transport and Main Roads for a bridge on its register of State-controlled bridges, otherwise whoever manages the road it carries. A bridge over a creek often sits outside the road reserve — the creek’s bed is a parcel of its own, so the reserve stops at each bank — but it is still the road’s.' },
+    const bcfg = svc().bridges;
+    el.appendChild(h('h4', { title: `Road bridges on the map (from those within 1 km), numbered BR1… by distance, and who manages each: ${bcfg && bcfg.kind === 'nsw' ? 'Transport for NSW for a bridge carrying a State road, otherwise the council (or a national park or State forest)' : 'Transport and Main Roads for a bridge on its register of State-controlled bridges, otherwise whoever manages the road it carries'}. A bridge over a creek often sits outside the road reserve — the creek’s bed is a parcel of its own, so the reserve stops at each bank — but it is still the road’s.` },
       'Bridges ', h('span', { class: 'hint' }, 'on the map — who manages them')));
     if (!M.on.bridges) el.appendChild(h('p', { class: 'hint' }, 'Switched off.'));
+    else if (M.anchor && !bcfg) el.appendChild(h('p', { class: 'hint' }, `Not available for ${svc().name} yet — the page has bridges for ${RG().covered().map(RG().short).join(' and ')}.`));
     else if (!M.anchor) el.appendChild(h('p', { class: 'hint' }, 'Shown once the station has a location.'));
     else if (M.looking && !M.bridges.length) el.appendChild(h('p', { class: 'hint' }, 'Asking the bridge registers…'));
-    else if (!M.bridges.length) el.appendChild(h('p', { class: 'hint' }, M.diag.bridges && M.diag.bridges.status !== 'loaded' ? `Couldn’t ask the bridge registers (${M.diag.bridges.note}).` : `None within ${U().fmtDist(CFG.bridges.radiusM)}.`));
+    else if (!M.bridges.length && bcfg) el.appendChild(h('p', { class: 'hint' }, M.diag.bridges && M.diag.bridges.status !== 'loaded' ? `Couldn’t ask the bridge registers (${M.diag.bridges.note}).` : `None within ${U().fmtDist(CFG.bridges.radiusM)}.`));
     if (M.on.bridges) {
       M.shown.forEach(b => {
         const o = ownerOf(b), c = contactOf(b), what = bridgeWhat(b);
@@ -1385,7 +1618,7 @@
           h('div', null, bridgeTitle(b), what ? [h('br'), h('span', { class: 'hint' }, what)] : null, h('br'),
             'Managed by ', h('b', null, o.who), h('br'), h('span', { class: 'hint' }, o.why),
             c ? [h('br'), 'Contact: ', c.name, c.phone ? [' · ', h('a', { href: `tel:${c.phone.replace(/[^0-9+]/g, '')}` }, c.phone)] : null,
-              c.email ? [' · ', h('a', { href: `mailto:${c.email}` }, c.email)] : null] : !b.asked ? [h('br'), h('span', { class: 'hint' }, 'Contact: asking QLDTraffic’s road lookup…')] : null,
+              c.email ? [' · ', h('a', { href: `mailto:${c.email}` }, c.email)] : null] : !b.asked && b.kind !== 'nsw' ? [h('br'), h('span', { class: 'hint' }, 'Contact: asking QLDTraffic’s road lookup…')] : null,
             h('br'), h('span', { class: 'hint' }, b.away))));
       });
       const off = M.bridges.length - M.shown.length;
@@ -1412,7 +1645,7 @@
     const hidden = new Set(M.app.session.map.hiddenMarks || []);
     const marks = marksOn() ? M.marks.filter(m => !hidden.has(m.id)) : [];
     if (marks.length) items.push({ kind: 'mark', colour: [27, 79, 114], label: `State survey marks ${marks.map(m => m.ref).join(', ')} — table below the map` });
-    if (M.on.bridges && M.shown.length) items.push({ kind: 'bridge', colour: M.shown.some(b => b.kind === 'tmr') ? [128, 0, 32] : [110, 76, 60],
+    if (M.on.bridges && M.shown.length) items.push({ kind: 'bridge', colour: M.shown.some(stateBridge) ? [128, 0, 32] : [110, 76, 60],
       label: `${M.shown.length > 1 ? 'Bridges' : 'Bridge'} ${M.shown.map(b => b.ref).join(', ')} — who manages ${M.shown.length > 1 ? 'them' : 'it'}: table below the map` });
     const stamp = stampText();
     if (stamp) items.push({ kind: 'contour', colour: CFG.contourLine.color.slice(0, 3), label: stamp });
@@ -1426,7 +1659,7 @@
     items.forEach(i => el.appendChild(i.kind === 'title' ? h('div', { class: 'lg-title' }, i.label) : h('div', { class: 'lg' }, h('span', { class: `lg-sym lg-${i.kind}`, style: { '--c': `rgb(${i.colour.join(',')})` } }),
       h('span', null, h('b', null, i.label), i.sub ? h('span', { class: 'lg-sub' }, i.sub) : null))));
   }
-  function stampText() { return M.contour === 'off' ? '' : `Contours: ${M.contour} m LiDAR${M.view && M.view.scale > CFG.dynamicMinScale ? ' (zoom in to see them)' : ''}`; }
+  function stampText() { const c = svc().contours; return M.contour === 'off' || !c ? '' : `Contours: ${M.contour} m${c.lidar ? ' LiDAR' : ''}${M.view && M.view.scale > CFG.dynamicMinScale ? ' (zoom in to see them)' : ''}`; }
   // The contour caption is in the key (below the map): redrawn when it changes.
   let lastStamp = null;
   function renderStamp() { const t = stampText(); if (t !== lastStamp) { lastStamp = t; renderLegend(); } }
@@ -1616,7 +1849,7 @@
     const band = fs2 + pad;
     x.fillStyle = 'rgba(0,0,0,0.55)'; x.fillRect(0, H - band, W, band);
     x.font = font(false, fs2);
-    const credit = '© State of Queensland — CC BY 4.0';
+    const credit = svc().credit;
     x.fillStyle = '#fff'; x.fillText(credit, pad, H - band + (band - fs2) / 2);
     // A scale bar, bottom right: the longest round length that fits ~110 px.
     const lat = v.center ? v.center.latitude : 0;
@@ -1697,8 +1930,9 @@
     x.fillStyle = 'rgba(0,0,0,0.55)'; x.fillRect(0, H - band, W, band);
     // Smaller type where the whole line wouldn't otherwise fit across.
     x.font = font(false, fs2);
-    const aw = x.measureText(CFG.attribution).width, afs = aw > W - pad * 2 ? Math.max(Math.round(8 * sc), Math.floor(fs2 * (W - pad * 2) / aw)) : fs2;
-    x.fillStyle = '#fff'; x.font = font(false, afs); x.fillText(CFG.attribution, pad, H - band + (band - afs) / 2);
+    const attribution = svc().attribution;
+    const aw = x.measureText(attribution).width, afs = aw > W - pad * 2 ? Math.max(Math.round(8 * sc), Math.floor(fs2 * (W - pad * 2) / aw)) : fs2;
+    x.fillStyle = '#fff'; x.font = font(false, afs); x.fillText(attribution, pad, H - band + (band - afs) / 2);
     // The key, below the map and its attribution: part of the picture, but
     // covering none of the map. The station on its own line, then the rest in
     // as many columns as fit, a long label wrapping inside its column.
@@ -1785,6 +2019,7 @@
   function sync(app) {
     M.app = app;
     resolvePins(); notePins(true);
+    switchRegion();
     if (suggestDistances()) { M.app.changed(); return; }
     if (M.els.marksTog) M.els.marksTog.hidden = !marksWanted();
     // The table changed to one that uses survey marks (ask for them now) or to one that doesn't (drop them).
@@ -1797,7 +2032,7 @@
     if (k && k !== lastAnchor) { lastAnchor = k; refreshNearSoon(); }
     if (!M.ready) return;
     // Straight after a new (or another) session: start from its station, or from
-    // the whole of Queensland when it has none yet.
+    // the whole of Australia when it has none yet.
     if (M.homeNext) { M.homeNext = false; if (M.anchor) { M.framedFor = key(M.anchor); frameStart(); } else home(); }
     if (M.anchor && M.view.center && near(M.anchor, { lat: M.view.center.latitude, lon: M.view.center.longitude }) > 5000 && M.framedFor !== key(M.anchor)) { M.framedFor = key(M.anchor); frameStart(); }
     drawPins(); drawMarks(); drawBridges(); drawFeatures(); renderEdges();
@@ -1809,6 +2044,7 @@
   function station(app) {
     M.app = app;
     resolvePins(); notePins(false);
+    switchRegion();
     renderCheck();
     lastAnchor = key(M.anchor);
     refreshNear(true);
@@ -1826,8 +2062,9 @@
   async function miniMap(container, spec) {
     let E;
     try { E = await loadEsri(); } catch (_) { return null; }
-    const map = new E.Map({ layers: [new E.ImageryTileLayer({ url: CFG.imagery })] });
-    try { map.add(new E.MapImageLayer({ url: CFG.imageryLabels })); } catch (_) { /* place names are a nicety */ }
+    const sv = RG().services(RG().at(spec.lat, spec.lon));
+    const map = new E.Map({ layers: [serviceLayer(sv.imagery)] });
+    try { if (sv.labels) map.add(serviceLayer(sv.labels)); } catch (_) { /* place names are a nicety */ }
     const L = new E.GraphicsLayer(); map.add(L);
     const line = (paths, color, width, style) => L.add(G_({ type: 'polyline', paths, spatialReference: { wkid: 4326 } }, { type: 'simple-line', color, width, style: style || 'solid' }));
     (spec.shore || []).forEach(p => line([p], [90, 190, 255, 1], 1.6));
@@ -1866,7 +2103,7 @@
   function hint(k) {
     if (k === 'map.nearestBenchmark') {
       const b = M.marks.find(m => m.ahd != null);
-      if (!M.anchor || !marksWanted()) return null;
+      if (!M.anchor || !marksWanted() || !svc().marks) return null;
       if (!b) return M.marks.length || M.fetchedAt ? `No State survey mark with an AHD height within ${U().fmtDist(CFG.marks.radiusM)} of the station.` : null;
       return `Nearest State survey mark with an AHD height: ${b.name} (${b.ref}), ${b.away}, ${b.ahd} m AHD${b.condition ? ', ' + b.condition.toLowerCase() : ''}${b.lastVisit ? ', last visited ' + b.lastVisit : ''}.`;
     }

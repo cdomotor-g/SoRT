@@ -84,6 +84,9 @@
   const QLD_BOUNDS = { latMin: -29.5, latMax: -9.0, lonMin: 137.9, lonMax: 153.6 };
   const inRange = (lat, lon) => lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
   const inQld = (lat, lon) => lat >= QLD_BOUNDS.latMin && lat <= QLD_BOUNDS.latMax && lon >= QLD_BOUNDS.lonMin && lon <= QLD_BOUNDS.lonMax;
+  // Australia and its islands where the Bureau has stations (Christmas Island to Norfolk Island, Willis Island to Macquarie Island).
+  const AUS_BOUNDS = { latMin: -55, latMax: -9, lonMin: 96, lonMax: 169 };
+  const inAus = (lat, lon) => lat >= AUS_BOUNDS.latMin && lat <= AUS_BOUNDS.latMax && lon >= AUS_BOUNDS.lonMin && lon <= AUS_BOUNDS.lonMax;
   function looksLikeDms(s) {
     if (/[°'"′″]/.test(s)) return true;
     if (/\d\s*[NSEW]\b/i.test(s)) return true;
@@ -139,8 +142,8 @@
       return { ok: false, error: 'Latitude must be -90..90 and longitude -180..180.' };
     }
     const out = { ok: true, lat, lon, format };
-    if (!inQld(lat, lon) && inQld(lon, lat)) { out.swap = { lat: lon, lon: lat }; out.warn = 'These look swapped for a Queensland site.'; }
-    else if (!inQld(lat, lon)) out.warn = 'Outside the usual Queensland range — double-check.';
+    if (!inAus(lat, lon) && inAus(lon, lat)) { out.swap = { lat: lon, lon: lat }; out.warn = 'These look swapped for an Australian site.'; }
+    else if (!inAus(lat, lon)) out.warn = 'Outside Australia — double-check.';
     return out;
   }
   // Up to six decimal places (≈0.1 m), trailing zeros dropped — never adds
@@ -200,5 +203,5 @@
   };
 
   S.util = { esc, escLines, escEmph, unEmph, linkEmails, flat, h, $, $$, uuid, debounce, clone, todayIso, dmy, fmtClock, fmtWhen,
-    parseCoord, formatCoord, coordPrecision, haversineM, bearingDeg, compass, fmtDist, fetchJson, LS, inQld };
+    parseCoord, formatCoord, coordPrecision, haversineM, bearingDeg, compass, fmtDist, fetchJson, LS, inQld, inAus };
 })(typeof window !== 'undefined' ? window : globalThis);

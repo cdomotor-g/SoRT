@@ -47,8 +47,8 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
   (through Flood-Net's `/api/report` when that is switched on, or GitHub's
   ready-made *New issue* page until then). Refresh from Flood-Net keeps them,
   and drops any Flood-Net has since been corrected in.
-- **Two kinds of benchmark, kept apart.** *State survey marks* (Queensland's,
-  from QSpatial, public) are found by the map — S1–S5, their own Word table.
+- **Two kinds of benchmark, kept apart.** *State survey marks* (Queensland's
+  from QSpatial, NSW's from SCIMS; public) are found by the map — S1–S5, their own Word table.
   *Bureau benchmarks (HDB)* are the station's own marks, which Flood-Net keeps
   for its editors only: on the Local TBM question, *Get them from Flood-Net*
   opens a Flood-Net tab where a signed-in editor presses *Send to SoRT*, and
@@ -74,7 +74,20 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
   Main Roads for a bridge on its register, otherwise whoever manages the road
   it carries, from Queensland Roads and Tracks — and who to contact, from
   QLDTraffic's road lookup (Flood-Net's `docs/road-owners.md` sources, ported),
-  tabled under the map in Word. The picture in Word is the map you are looking
+  tabled under the map in Word. In New South Wales: the road segments NSW
+  Spatial Services marks as on a bridge, Transport for NSW's for a State road
+  (its road network categorisation), else the council's, or National Parks' or
+  Forestry Corporation's in a park or State forest (no contacts yet).
+- **Every state.** `js/regions.js` says which state a site is in (the ABS's
+  state outlines, simplified into `data/states.json` by
+  `tools/build-states.mjs`) and holds each state's services in one table.
+  Queensland and New South Wales have their own imagery, contours, cadastre
+  (property boundaries and road reserve), rail, survey marks, bridges,
+  coastline and acid sulfate soil maps; anywhere else in Australia the map
+  shows world imagery and place names and says which layers it lacks there.
+  The map switches when the station is in another state, and the world imagery
+  stands in while a State's own won't load. To add a state, fill in its entry
+  in `SERVICES`. The picture in Word is the map you are looking
   at, with its key below the map and the copyright line, covering none of it.
   **Close-ups**: once the relocation site is 500 m or more from the current
   location, the map can't show either end up close, so each gets a close-up of
@@ -90,9 +103,11 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
   [Corrosion: AS 4312 and OTE's instruction](#corrosion-as-4312-and-otes-instruction).
   The card has a brief summary and *📖 More about corrosion*, a guide with the
   distances table and this site's column. Once the site's position is known,
-  `js/coast.js` measures its distance to the sea on QSpatial's Queensland
-  coastline (live; river mouths are closed off by the layer's Coastline
-  Junction lines) and to the surf beaches in `data/surf-coast.json`, and fills
+  `js/coast.js` measures its distance to the sea on the State's own coastline
+  (live: QSpatial's for Queensland, where river mouths are closed off by the
+  layer's Coastline Junction lines; NSW Spatial Services' for New South Wales,
+  which leaves rivers, harbours and lakes out) and to the surf beaches in
+  `data/surf-coast.json` and `data/surf-coast-nsw.json`, and fills
   in the category as a Map suggestion — never over a person's answer; it
   follows a relocation's new location; *🗺 Map of these distances* opens the
   guide, which starts with a map of its own (the site, the coastline measured
@@ -103,10 +118,11 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
 - **Acid sulfate soil (Water Level and Rainfall tables)**: a *Risk* — Not
   expected, Possible (test before digging), Likely or present (test, and
   manage it) — that ticks the steps, the way the corrosion category does.
-  `js/soil.js` reads Queensland's acid sulfate soil maps at the site (the
-  finest of the 1:25 000, 1:50 000 and 1:100 000 maps that says something, in
-  its own words; else the national atlas; else the station's ground height
-  against 5 m AHD) and the nearest tested soil core, the same layers
+  `js/soil.js` reads the State's acid sulfate soil maps at the site — in
+  Queensland the finest of the 1:25 000, 1:50 000 and 1:100 000 maps that says
+  something, in its own words, else the national atlas, and the nearest tested
+  soil core; in New South Wales the 1:25 000 risk maps, else the council's
+  planning map class; else the station's ground height against 5 m AHD — the same layers
   Flood-Net's Site exposure reads, and fills in the Risk as a Map suggestion
   with *What the maps say* for Word. A soil test ticked raises a **Contractor**
   task in the Word Follow-up Actions — not sent to Flood-Net (OTE's advice:
@@ -196,11 +212,14 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
 | `js/floodnet.js` | Flood-Net's read-only API: search, station facts, prefill, hints. |
 | `js/form.js` | The question cards and the Property Services block. |
 | `js/pictures.js` | Pictures pasted, picked or dropped onto a question: made small enough, kept in IndexedDB (the session holds only references), saved to the forum as files of their own, fetched when missing, and put into Word. |
-| `js/soil.js` | The Acid sulfate soil question's reading of Queensland's soil maps at the site, the risk it suggests, and its guide (the pop-up). |
+| `js/regions.js` | Which state a site is in, and each state's map services (imagery, contours, cadastre, rail, survey marks, bridges, coastline, soil maps) in one table. |
+| `data/states.json` | Each state's and territory's outline, simplified, from the ABS (made by `tools/build-states.mjs`). |
+| `js/soil.js` | The Acid sulfate soil question's reading of the State's soil maps at the site, the risk it suggests, and its guide (the pop-up). |
 | `js/coast.js` | The Infrastructure options' distance to the sea, the corrosion category it suggests, and the corrosion guide (the pop-up). |
 | `data/surf-coast.json` | Queensland's ocean-facing surf beaches (Point Danger to Agnes Water), made from QSpatial's coastline by `tools/build-surf-coast.mjs`. |
+| `data/surf-coast-nsw.json` | New South Wales' (Point Danger to Cape Howe), made from NSW Spatial Services' coastline by `tools/build-surf-coast.mjs --state nsw`. |
 | `js/word.js` | The tables copied into Word (v1's geometry). |
-| `js/map.js` | The map: layers, pins, location check, drawings, survey marks, bridges, the picture, the zoom lock (on when the page opens), and going back to all of Queensland on a new session. |
+| `js/map.js` | The map: layers, pins, location check, drawings, survey marks, bridges, the picture, the zoom lock (on when the page opens), and going back to all of Australia on a new session; each state's layers from `js/regions.js`. |
 | `js/github.js` | The GitHub token (shared with v1) for publishing question changes, and the contents API. |
 | `js/store-remote.js` | The saved sessions on Flood-Net's server, and the forum passphrase. |
 | `js/playbook.js` | Sharing sessions by themselves, Sessions' shared list, continue from / precedents. |
@@ -215,7 +234,8 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
 | `definitions.json` | The questions. See below. |
 | `tools/check-definitions.mjs` | `node v2/tools/check-definitions.mjs` — the same check the page runs. |
 | `tools/convert-v1.mjs` | One-off that seeded `definitions.json` from v1's. Not to be re-run. |
-| `tools/build-surf-coast.mjs` | `node v2/tools/build-surf-coast.mjs` — remakes `data/surf-coast.json` (thirteen rays out to sea, north round to south, from each piece of coast: four reaching open water, one of them east-north-east to south-east where the swell comes from, = surf — so Coolangatta's and Noosa's north-facing bays are surf, Hervey Bay and Moreton Bay are not). Only if QSpatial's coastline changes a lot. |
+| `tools/build-surf-coast.mjs` | `node v2/tools/build-surf-coast.mjs` — remakes `data/surf-coast.json` (thirteen rays out to sea, north round to south, from each piece of coast: four reaching open water, one of them east-north-east to south-east where the swell comes from, = surf — so Coolangatta's and Noosa's north-facing bays are surf, Hervey Bay and Moreton Bay are not). `--state nsw` remakes `data/surf-coast-nsw.json`. Only if a coastline changes a lot. |
+| `tools/build-states.mjs` | `node v2/tools/build-states.mjs` — remakes `data/states.json` from the ABS's state boundaries. Only if a border moves. |
 
 ## The definitions (`definitions.json`)
 

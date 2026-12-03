@@ -1111,10 +1111,10 @@ const scenarios = {
     await p.mouse.wheel(0, 400); await p.waitForTimeout(1200);
     const z1 = await zoom(), s1 = await scrolled();
     ok(z1 < z0 - 0.01 && s1 === s0, `unlocked: the wheel zooms the map, the page stays put (zoom ${z0.toFixed(2)} → ${z1.toFixed(2)}, scroll ${s0} → ${s1})`);
-    // A new session starts the map back at the whole of Queensland.
+    // A new session starts the map back at the whole of Australia.
     await p.newSession(); await p.waitForTimeout(1500);
     const v = await p.evaluate(() => { const w = SoRT.mapView._M.view; return { lat: w.center.latitude, lon: w.center.longitude, zoom: w.zoom }; });
-    ok(v.lat < -15 && v.lat > -24 && v.lon > 142 && v.lon < 150 && v.zoom < 7, `a new session puts the map back on Queensland (centre ${v.lat.toFixed(1)}, ${v.lon.toFixed(1)}, zoom ${v.zoom.toFixed(1)})`);
+    ok(v.lat < -20 && v.lat > -34 && v.lon > 125 && v.lon < 142 && v.zoom < 6, `a new session puts the map back on the whole of Australia (centre ${v.lat.toFixed(1)}, ${v.lon.toFixed(1)}, zoom ${v.zoom.toFixed(1)})`);
     ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
     await p.context().close();
   },
@@ -1366,6 +1366,64 @@ const scenarios = {
     ok(await p.$eval('#q-orificeRun [data-fk="orificeRun::f::newLength"]', e => Number(e.value) > 0), 'the question card shows the drawn length');
     await p.waitForTimeout(800);
     ok(await p.$eval('#preview', e => { const r = e.querySelector('tr[data-go="q:orificeRun"]'); return !!r && /Orifice run/.test(r.textContent) && /New run length: \d/.test(r.textContent) && !/Current run length/.test(r.textContent); }), 'the Word table has an Orifice run row with the drawn length (and not the cleared one)');
+    ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
+    await p.context().close();
+  },
+  // A station in New South Wales: the State's own map layers, survey marks,
+  // bridges, coastline and soil maps — live, as the map scenario's Queensland ones are.
+  async nsw(b) {
+    const p = await page(b, { map: true });
+    const byHand = async (name, pos) => {
+      await p.fill('#stationSearch', 'Zzyzx Qqq Creek');
+      await p.waitForFunction(() => /No station by that name/.test(document.querySelector('.station-find .hint').textContent), null, { timeout: 20000 });
+      await p.click('.station-find .hint button:has-text("Enter it by hand")');
+      await p.fill('.manual-grid [name=name]', name);
+      await p.fill('.manual-grid [name=pos]', pos);
+      await p.selectOption('.manual-grid [name=measures]', 'river');
+      await p.click('.manual-grid button:has-text("Use this station")');
+      await p.waitForSelector('.station-card', { timeout: 10000 });
+    };
+    ok(await p.evaluate(() => [['qld', -27.47, 153.02], ['nsw', -28.87, 153.56], ['nsw', -28.6, 150.36], ['qld', -28.55, 150.31], ['vic', -36.12, 146.89], ['act', -35.28, 149.13], ['nsw', -31.55, 159.08]]
+      .every(([c, lat, lon]) => SoRT.regions.at(lat, lon) === c)), 'each place reads as its own state, the border rivers and Lord Howe Island included');
+    // Grafton, on the Clarence: bridges, survey marks, contours, lots.
+    await byHand('Zzyzx Grafton AL', '-29.6870, 152.9370');
+    await p.waitForFunction(() => { const s = document.querySelector('.map-status'); return s && s.hidden; }, null, { timeout: 90000 });
+    await p.waitForFunction(() => SoRT.mapView._M.region === 'nsw' && SoRT.mapView._M.layers.parcels, null, { timeout: 30000 });
+    const st = await p.evaluate(() => { const M = SoRT.mapView._M; return { imagery: M.layers.imagery && M.layers.imagery.url, contour: M.contour,
+      opts: [...document.querySelectorAll('.map-tools select[aria-label=Contours] option')].map(o => o.value).join(), fields: M.layers.parcels.outFields }; });
+    ok(/maps\.six\.nsw\.gov\.au/.test(st.imagery), `the map uses NSW's imagery (${st.imagery})`);
+    ok(st.opts === 'off,2,10,20' && st.contour === '10', `NSW's contour spacings, 10 m to start (${st.opts}; ${st.contour})`);
+    ok(st.fields.includes('lotnumber') && st.fields.includes('planlabel'), 'property boundaries carry NSW lot and plan numbers');
+    await p.waitForFunction(() => SoRT.mapView._M.marks.length > 0, null, { timeout: 30000 });
+    ok(/\b(SS|PM|TS|GB|CP|CR|MM) \d+/.test(await p.innerText('.map-side')) && /NSW SCIMS/.test(await p.innerText('.map-side')), 'NSW survey marks listed, from SCIMS');
+    await p.waitForFunction(() => { const M = SoRT.mapView._M; return M.bridges.length > 0 && M.bridges.every(b => b.asked); }, null, { timeout: 40000 });
+    const br = await p.evaluate(() => SoRT.mapView._M.bridges.map(b => ({ kind: b.kind, road: b.road && b.road.name, cls: b.road && b.road.cls })));
+    // Zoom out so the bridges are on the map (numbered, and in what Word is given).
+    await p.evaluate(() => { SoRT.mapView._M.view.zoom = 15; });
+    await p.waitForFunction(() => SoRT.app.session.map.bridges.length > 0, null, { timeout: 20000 });
+    const stored = await p.evaluate(() => SoRT.app.session.map.bridges.map(b => `${b.ref}: ${b.title} — ${b.who}`));
+    ok(br.every(b => b.kind === 'nsw') && br.some(b => b.cls === 'tmr'), `bridges from NSW's road data, a State road's among them (${br.map(b => `${b.road}: ${b.cls}`).join('; ')})`);
+    ok(stored.length && stored.every(t => /Transport for NSW|Council|council|National Parks|Forestry/.test(t)), `each on the map says who manages it (${stored.join('; ')})`);
+    ok(/Contours: 10 m/.test(await p.innerText('.map-legend')) && !/LiDAR/.test(await p.innerText('.map-legend')), 'the key names NSW contours (not LiDAR)');
+    ok(await p.evaluate(() => /Spatial Services/.test(SoRT.app.session.map.credits.bridges) && /SCIMS/.test(SoRT.app.session.map.credits.marks)), 'Word’s credit lines name NSW’s data');
+    // Yamba, at the mouth: the distance to the sea and the soil maps.
+    await p.newSession();
+    await byHand('Zzyzx Yamba AL', '-29.4335, 153.3570');
+    await p.waitForFunction(() => /Suggests/.test((document.querySelector('#coast-infraOptions') || {}).textContent || ''), null, { timeout: 40000 });
+    const coast = await p.innerText('#coast-infraOptions');
+    ok(/Surf beach: /.test(coast) && /Suggests/.test(coast), `the distance to the sea is measured on NSW's coastline (${coast.replace(/\s+/g, ' ').slice(0, 160)})`);
+    await p.waitForFunction(() => /Suggests|Nothing here to suggest/.test((document.querySelector('#soil-assSoil') || {}).textContent || ''), null, { timeout: 40000 });
+    const soil = await p.innerText('#soil-assSoil');
+    ok(/NSW 1:25 000 map|Council planning map|NSW council planning map/.test(soil), `the soil card reads NSW's acid sulfate soil maps (${soil.replace(/\s+/g, ' ').slice(0, 200)})`);
+    // Wodonga, Victoria: no State layers here yet — world imagery, and the page says what it lacks.
+    await p.newSession();
+    await byHand('Zzyzx Wodonga AL', '-36.1210, 146.8880');
+    await p.waitForFunction(() => SoRT.mapView._M.region === 'vic', null, { timeout: 30000 });
+    await p.waitForFunction(() => /Not available for Victoria/.test(document.querySelector('.map-side').textContent), null, { timeout: 30000 });
+    ok(await p.evaluate(() => /arcgisonline/.test(SoRT.mapView._M.layers.imagery.url) && !SoRT.mapView._M.layers.parcels
+      && document.querySelector('.map-tools select[aria-label=Contours]').disabled), 'in Victoria: world imagery, no State layers, contours greyed out');
+    ok(/doesn’t have Victoria’s coastline yet/.test(await p.innerText('#coast-infraOptions')) && /doesn’t have Victoria’s soil maps yet/.test(await p.innerText('#soil-assSoil')),
+      'and the coast and soil cards say Victoria isn’t covered yet');
     ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
     await p.context().close();
   },

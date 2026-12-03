@@ -144,7 +144,8 @@
       rows += `<tr>${[esc(m.ref), mark, esc(type), esc(cond), esc(m.away || ''), esc(U().formatCoord(m.lat, m.lon))].map(tdm).join('')}</tr>`;
     });
     const t = `<table${wAttr()} style="border-collapse:collapse;table-layout:fixed;width:${FULL.cm}cm;font-family:Calibri,Arial,sans-serif;font-size:9pt;"><colgroup>${MARK_COLS.map(c => `<col style="width:${c.cm}cm;">`).join('')}</colgroup>${rows}</table>`;
-    return t + `<p style="margin:2px 0 0;font-family:Calibri,Arial,sans-serif;font-size:8pt;color:#555;">State survey marks © State of Queensland (Department of Resources) — not the Bureau’s own station benchmarks. Click a mark for its Survey Control Mark Report.</p>`;
+    const credit = (s.map.credits && s.map.credits.marks) || 'State survey marks © State of Queensland (Department of Resources)';
+    return t + `<p style="margin:2px 0 0;font-family:Calibri,Arial,sans-serif;font-size:8pt;color:#555;">${esc(credit)} — not the Bureau’s own station benchmarks.${marks.some(m => m.report) ? ' Click a mark for its Survey Control Mark Report.' : ''}</p>`;
   }
   function marksText(s) {
     const marks = shownMarks(s);
@@ -173,7 +174,7 @@
         contact, esc(b.away || ''), esc(U().formatCoord(b.lat, b.lon))].map(tdm).join('')}</tr>`;
     });
     const t = `<table${wAttr()} style="border-collapse:collapse;table-layout:fixed;width:${FULL.cm}cm;font-family:Calibri,Arial,sans-serif;font-size:9pt;"><colgroup>${BR_COLS.map(c => `<col style="width:${c.cm}cm;">`).join('')}</colgroup>${rows}</table>`;
-    return t + `<p style="margin:2px 0 0;font-family:Calibri,Arial,sans-serif;font-size:8pt;color:#555;">${esc(BRIDGE_NOTE)}</p>`;
+    return t + `<p style="margin:2px 0 0;font-family:Calibri,Arial,sans-serif;font-size:8pt;color:#555;">${esc((s.map.credits && s.map.credits.bridges) || BRIDGE_NOTE)}</p>`;
   }
   function bridgesText(s) {
     const list = s.map.bridges || [];

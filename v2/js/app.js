@@ -666,7 +666,7 @@
       h('label', { class: 'fld fld-grow' }, h('span', { class: 'fld-label' }, 'Outcome note'), ocn)));
     root.appendChild(h('div', { class: 'ticks' },
       tick('header', 'Title, date and attendees', 'The station’s name and number are on every table’s heading either way'), tick('empty', 'Rows with nothing filled in', 'Unticked, the questions nobody answered are left out of Word. This browser remembers your choice for new sessions.'),
-      tick('followUps', 'Follow-up actions'), tick('map', 'Map picture'), A.ctx.waterLevel ? tick('marks', 'State survey marks table', 'Queensland’s survey marks near the station (S1–S5 on the map) — water level tables only') : null,
+      tick('followUps', 'Follow-up actions'), tick('map', 'Map picture'), A.ctx.waterLevel ? tick('marks', 'State survey marks table', 'The State’s survey marks near the station (S1–S5 on the map) — water level tables only') : null,
       tick('bridges', 'Bridges table', 'The bridges on the map (BR1, BR2…) and who manages each, with who to contact'),
       tick('bureauBM', 'Bureau benchmarks table', 'The station’s own benchmarks from HDB, once fetched from Flood-Net on the Local TBM question'), tick('ps', 'Property Services table')));
   }

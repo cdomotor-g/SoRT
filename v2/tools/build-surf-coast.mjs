@@ -5,7 +5,8 @@
    options question (js/coast.js). Everything else on the coast is sheltered or
    quiet water, which js/coast.js gets live from the same QSpatial layer.
 
-     node v2/tools/build-surf-coast.mjs            # fetch, classify, write
+     node v2/tools/build-surf-coast.mjs            # Queensland: fetch, classify, write
+     node v2/tools/build-surf-coast.mjs --state nsw  # New South Wales → data/surf-coast-nsw.json
      node v2/tools/build-surf-coast.mjs --debug    # also writes the classified segments for checking
 
    How a stretch is judged "surf": from each piece of coastline, thirteen rays
@@ -20,28 +21,49 @@
    water it sees is to the north, through the bay's mouth, not the swell's. North of Agnes Water
    the Great Barrier Reef shelters the coast, so the search stops at 24°S.
 
-   Source: QSpatial "Coastline" (Oceans/CoastalWaters, layer 17), © State of
-   Queensland, CC BY 4.0. Re-run it only if that layer changes a lot. */
+   New South Wales (--state nsw): the same test on NSW Spatial Services'
+   coastline (NSW Water Theme, Coastline), which also closes river mouths and
+   leaves harbours and lakes out. Its coast faces the Tasman Sea from Point
+   Danger to Cape Howe, with swell from the east round to the south.
+
+   Sources: QSpatial "Coastline" (Oceans/CoastalWaters, layer 17), © State of
+   Queensland, CC BY 4.0; NSW Water Theme "Coastline", © Spatial Services, NSW
+   Department of Customer Service, CC BY 4.0. Re-run only if a layer changes a lot. */
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = join(HERE, '..', 'data', 'surf-coast.json');
-const LAYER = 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Oceans/CoastalWaters/MapServer/17';
-const BOX = { xmin: 151.6, ymin: -28.3, xmax: 153.75, ymax: -24.0 };   // Point Danger to Agnes Water, and the islands
+const ai = process.argv.indexOf('--state'), STATE = ai > 0 ? process.argv[ai + 1] : 'qld';
+const STATES = {
+  qld: { out: 'surf-coast.json', layer: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Oceans/CoastalWaters/MapServer/17',
+    where: "feature_type IN ('Coastline','Coastline Junction')", fields: 'objectid,feature_type', junction: a => a.feature_type === 'Coastline Junction',
+    box: { xmin: 151.6, ymin: -28.3, xmax: 153.75, ymax: -24.0 }, lat0: -26.2, lon0: 153, swell: [60, 135],     // Point Danger to Agnes Water, and the islands
+    about: 'The stretches of Queensland coastline that face open ocean surf (Point Danger to Agnes Water)',
+    source: 'QSpatial Coastline (Oceans/CoastalWaters, layer 17), © State of Queensland, CC BY 4.0' },
+  nsw: { out: 'surf-coast-nsw.json', layer: 'https://portal.spatial.nsw.gov.au/server/rest/services/NSW_Water_Theme/MapServer/4',
+    where: '1=1', fields: 'objectid', junction: () => false,
+    box: { xmin: 149.75, ymin: -37.6, xmax: 153.75, ymax: -28.1 }, lat0: -33, lon0: 151.5, swell: [45, 180],    // Point Danger to Cape Howe
+    about: 'The stretches of New South Wales coastline that face open ocean surf (Point Danger to Cape Howe)',
+    source: 'NSW Water Theme Coastline, © Spatial Services, NSW Department of Customer Service, CC BY 4.0' }
+};
+const ST = STATES[STATE];
+if (!ST) { console.error(`--state must be one of: ${Object.keys(STATES).join(', ')}`); process.exit(1); }
+const OUT = join(HERE, '..', 'data', ST.out);
+const LAYER = ST.layer;
+const BOX = ST.box;
 const TILE = 0.25;                  // degrees per query
 const RAY_M = 80000, RAY_START_M = 25, BEARINGS = Array.from({ length: 13 }, (_, i) => i * 15), OPEN_NEEDED = 4;   // north round to south, every 15°
-const SWELL = [60, 135];            // and at least one of them between east-north-east and south-east, where the swell comes from
+const SWELL = ST.swell;             // and at least one of them where the swell comes from (Queensland: east-north-east to south-east)
 const MIN_RUN_M = 400;              // a surf stretch shorter than this is dropped (a rock, a groyne)
 const FLIP_M = 250;                 // a gap or blip shorter than this takes its neighbours' class
 const SIMPLIFY_M = 8;
 const DEBUG = process.argv.includes('--debug');
 
 // A local flat projection in metres (good to ~2 % over this box: fine for rays).
-const LAT0 = -26.2, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 110574;
-const px = lon => (lon - 153) * KX, py = lat => lat * KY;
-const unx = x => x / KX + 153, uny = y => y / KY;
+const LAT0 = ST.lat0, LON0 = ST.lon0, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 110574;
+const px = lon => (lon - LON0) * KX, py = lat => lat * KY;
+const unx = x => x / KX + LON0, uny = y => y / KY;
 
 async function getJson(url, tries = 4) {
   for (let i = 0; ; i++) {
@@ -65,7 +87,7 @@ async function fetchCoast() {
       let offset = 0;
       for (;;) {
         const q = new URLSearchParams({
-          f: 'json', where: "feature_type IN ('Coastline','Coastline Junction')", outFields: 'objectid,feature_type',
+          f: 'json', where: ST.where, outFields: ST.fields,
           geometry: `${x},${y},${x + TILE},${y + TILE}`, geometryType: 'esriGeometryEnvelope', inSR: '4326',
           spatialRel: 'esriSpatialRelIntersects', returnGeometry: 'true', outSR: '4326',
           maxAllowableOffset: '0.00003', geometryPrecision: '6', resultOffset: String(offset), resultRecordCount: '1000'
@@ -88,7 +110,7 @@ function segmentsOf(feats) {
   feats.forEach((f, fi) => (f.geometry.paths || []).forEach((p, pi) => {
     for (let i = 0; i < p.length - 1; i++) {
       const a = p[i], b = p[i + 1];
-      const s = { x1: px(a[0]), y1: py(a[1]), x2: px(b[0]), y2: py(b[1]), path: `${fi}:${pi}`, i, junction: f.attributes.feature_type === 'Coastline Junction' };
+      const s = { x1: px(a[0]), y1: py(a[1]), x2: px(b[0]), y2: py(b[1]), path: `${fi}:${pi}`, i, junction: ST.junction(f.attributes) };
       s.len = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
       if (s.len > 0) segs.push(s);
     }
@@ -161,7 +183,7 @@ function simplify(pts, tol) {
 }
 
 async function main() {
-  console.log('Fetching the coastline from QSpatial…');
+  console.log(`Fetching the coastline (${STATE})…`);
   const feats = await fetchCoast();
   const segs = segmentsOf(feats);
   console.log(`${feats.length} features, ${segs.length} segments`);
@@ -197,8 +219,8 @@ async function main() {
   });
   const km = lines.reduce((t, l) => t + l.reduce((a, p, i) => i ? a + Math.hypot(px(p[0]) - px(l[i - 1][0]), py(p[1]) - py(l[i - 1][1])) : 0, 0), 0) / 1000;
   const out = {
-    about: 'The stretches of Queensland coastline that face open ocean surf (Point Danger to Agnes Water), for the corrosion suggestion on the Water Level table. Made by v2/tools/build-surf-coast.mjs; see its header for how.',
-    source: 'QSpatial Coastline (Oceans/CoastalWaters, layer 17), © State of Queensland, CC BY 4.0',
+    about: `${ST.about}, for the corrosion suggestion on the Water Level table. Made by v2/tools/build-surf-coast.mjs; see its header for how.`,
+    source: ST.source,
     made: new Date().toISOString().slice(0, 10),
     lines
   };

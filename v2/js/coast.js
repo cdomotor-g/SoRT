@@ -4,11 +4,13 @@
    table: q.suggest "coast", q.guide "corrosion" — definitions guides.corrosion
    holds the words and the distances).
 
-   The distances. QSpatial's Queensland coastline (mean high water, the seaward
-   edge of mangroves; river mouths closed by "Coastline Junction" lines, so a
-   river bank upstream is not "the shore") is fetched live for 12 km round the
-   site. The stretches of it that face open ocean surf are in
-   data/surf-coast.json (made by tools/build-surf-coast.mjs). Each kind of shore
+   The distances. The state's own coastline is fetched live for 12 km round the
+   site (js/regions.js names it): QSpatial's Queensland coastline (mean high
+   water, the seaward edge of mangroves; river mouths closed by "Coastline
+   Junction" lines, so a river bank upstream is not "the shore"), or NSW Spatial
+   Services' (which likewise leaves rivers, harbours and coastal lakes out). The
+   stretches of it that face open ocean surf are in data/surf-coast.json and
+   data/surf-coast-nsw.json (made by tools/build-surf-coast.mjs). Each kind of shore
    gets its own nearest distance: surf from that file; the rest of the coast
    counts as tropical quiet north of the Tropic of Capricorn and temperate
    semi-sheltered south of it. The highest category any of them reaches
@@ -17,7 +19,7 @@
    The suggestion goes in as a Map suggestion (orange until ✓). It never covers
    an answer a person chose, or one from an earlier session; it follows the site
    when it moves (a relocation's new location wins), and goes when there is no
-   position, the site is outside Queensland, or the coastline can't be reached
+   position, the site is in a state whose coastline isn't listed yet, or the coastline can't be reached
    (a surf-only figure could miss a bay 50 m away, so none is suggested then). */
 (function (G) {
   'use strict';
@@ -26,19 +28,18 @@
   const h = (...a) => U().h(...a);
 
   const CFG = {
-    coastline: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Oceans/CoastalWaters/MapServer/17',
-    surf: 'data/surf-coast.json',
+    // Each state's coastline and surf beaches: js/regions.js (SERVICES.<state>.coast).
     tropicLat: -23.44,                     // north of it: tropical quiet; south: temperate semi-sheltered
-    pointDangerLat: -28.165,               // Queensland's coast ends here; south of it, east of 152.5°, is New South Wales
     marginM: 2000,                         // searched beyond the widest band (10 km for surf)
     surfTolM: 40,                          // a live piece of coast this close to a surf stretch is that surf beach
     timeoutMs: 15000, debounceMs: 600,
-    shore: { surf: 'surf', south: 'temperate_semi', north: 'tropical_quiet' },
-    credit: 'Coastline: QSpatial, © State of Queensland, CC BY 4.0.'
+    shore: { surf: 'surf', south: 'temperate_semi', north: 'tropical_quiet' }
   };
+  // The coastline of the state a point is in (null: none listed for that state yet).
+  const coastOf = p => { const r = S.regions; if (!r || !p) return null; const sv = r.services(r.at(p.lat, p.lon)); return sv.coast ? Object.assign({ state: sv.name }, sv.coast) : null; };
   const V = ((G.document && document.currentScript && /[?&]v=([^&]+)/.exec(document.currentScript.src)) || [])[1] || '';
 
-  const C = { key: '', res: null, cache: new Map(), surfP: null, timer: null, app: null };
+  const C = { key: '', res: null, cache: new Map(), surfP: {}, timer: null, app: null };
 
   /* ---------------- where the site is ---------------- */
   function site(ctx) {
@@ -59,7 +60,6 @@
     if (st && st.lat != null && st.lon != null) return { lat: st.lat, lon: st.lon, what: 'the station', checked: !!st.checked };
     return null;
   }
-  const inQldCoast = p => U().inQld(p.lat, p.lon) && !(p.lat < CFG.pointDangerLat && p.lon > 152.5);
 
   /* ---------------- distances ---------------- */
   function frame(p) {
@@ -74,16 +74,17 @@
     const x = ax + t * dx, y = ay + t * dy;
     return [(px - x) * (px - x) + (py - y) * (py - y), x, y];
   }
-  function loadSurf() {
-    if (!C.surfP) C.surfP = U().fetchJson(`${CFG.surf}${V ? '?v=' + V : ''}`, { timeoutMs: CFG.timeoutMs })
+  function loadSurf(cs) {
+    const file = cs.surf;
+    if (!C.surfP[file]) C.surfP[file] = U().fetchJson(`${file}${V ? '?v=' + V : ''}`, { timeoutMs: CFG.timeoutMs })
       .then(d => { if (!d || !Array.isArray(d.lines)) throw new Error('the surf beaches file is unreadable'); return d.lines; })
-      .catch(e => { C.surfP = null; throw e; });
-    return C.surfP;
+      .catch(e => { delete C.surfP[file]; throw e; });
+    return C.surfP[file];
   }
-  async function fetchCoast(p, radiusM) {
+  async function fetchCoast(p, radiusM, cs) {
     const dLat = radiusM / 110574, dLon = radiusM / (111320 * Math.cos(p.lat * Math.PI / 180));
     const base = {
-      f: 'json', where: "feature_type IN ('Coastline','Coastline Junction')", outFields: 'objectid',
+      f: 'json', where: cs.where || '1=1', outFields: 'objectid',
       geometry: `${p.lon - dLon},${p.lat - dLat},${p.lon + dLon},${p.lat + dLat}`, geometryType: 'esriGeometryEnvelope', inSR: '4326',
       spatialRel: 'esriSpatialRelIntersects', returnGeometry: 'true', outSR: '4326', maxAllowableOffset: '0.00005', geometryPrecision: '6'
     };
@@ -91,7 +92,7 @@
     let offset = 0;
     for (let page = 0; page < 6; page++) {
       const q = new URLSearchParams(Object.assign({}, base, offset ? { resultOffset: String(offset) } : {}));
-      const j = await U().fetchJson(`${CFG.coastline}/query?${q}`, { timeoutMs: CFG.timeoutMs });
+      const j = await U().fetchJson(`${cs.url}/query?${q}`, { timeoutMs: CFG.timeoutMs });
       if (!j || j.error) throw new Error((j && j.error && j.error.message) || 'the coastline service gave no answer');
       (j.features || []).forEach(f => ((f.geometry || {}).paths || []).forEach(pp => paths.push(pp)));
       if (!j.exceededTransferLimit) break;
@@ -105,9 +106,11 @@
     return m + CFG.marginM;
   }
   // { surf:{m,lat,lon}, temperate_semi:…, tropical_quiet:… } — null where nothing is within reach.
-  async function measure(p, guide) {
+  async function measure(p, guide, cs) {
+    cs = cs || coastOf(p);
+    if (!cs) throw new Error('no coastline for this state yet');
     const radius = searchM(guide);
-    const [lines, paths] = await Promise.all([loadSurf(), fetchCoast(p, radius)]);
+    const [lines, paths] = await Promise.all([loadSurf(cs), fetchCoast(p, radius, cs)]);
     const F = frame(p), px = 0, py = 0;
     const best = {};
     const keep = (type, d2, x, y) => { if (!best[type] || d2 < best[type].d2) best[type] = { d2, x, y }; };
@@ -159,29 +162,30 @@
     const q = question(A.ctx);
     if (!q || !guideOf(A, q)) { if (C.key) { C.key = ''; C.res = null; } return; }
     const p = site(A.ctx);
-    const key = `${A.session.id}|${q.code}|${p ? posKey(p) : ''}|${A.defs.version}`;
+    const key = `${A.session.id}|${q.code}|${p ? posKey(p) : ''}|${p && S.regions ? S.regions.at(p.lat, p.lon) : ''}|${A.defs.version}`;
     const seen = `${key}|${p && p.checked}`;     // the same spot, now checked: the card's warning may go
     if (key === C.key) { if (seen !== C.seen) { C.seen = seen; paint(A, q); } return; }
     C.key = key; C.seen = seen;
     clearTimeout(C.timer);
     if (!p) { settle(A, q, { status: 'nopos' }); return; }
-    if (!inQldCoast(p)) { settle(A, q, { status: 'outside', pos: p }); return; }
+    const cs = coastOf(p);
+    if (!cs) { settle(A, q, { status: 'outside', pos: p, state: S.regions ? S.regions.name(S.regions.at(p.lat, p.lon)) : '' }); return; }
     const cached = C.cache.get(posKey(p) + '|' + A.defs.version);
     if (cached) { settle(A, q, Object.assign({}, cached, { pos: p })); return; }
     C.res = { status: 'busy', pos: p }; paint(A, q);
-    C.timer = setTimeout(() => run(A, q, p, key), CFG.debounceMs);
+    C.timer = setTimeout(() => run(A, q, p, key, cs), CFG.debounceMs);
   }
-  async function run(A, q, p, key) {
+  async function run(A, q, p, key, cs) {
     const guide = guideOf(A, q);
     let res;
     try {
-      const m = await measure(p, guide);
-      res = { status: 'ok', pos: p, shores: m.shores, radius: m.radius, draw: m.draw, sugg: suggest(guide, m.shores), at: Date.now() };
+      const m = await measure(p, guide, cs);
+      res = { status: 'ok', pos: p, shores: m.shores, radius: m.radius, draw: m.draw, sugg: suggest(guide, m.shores), at: Date.now(), coast: cs };
       C.cache.set(posKey(p) + '|' + A.defs.version, res);
     } catch (e) {
       let surf = null;
-      try { const lines = await loadSurf(); surf = lines && (await measureSurfOnly(p, lines)); } catch (_) { /* nothing more to say */ }
-      res = { status: 'failed', pos: p, error: e.message || String(e), surf };
+      try { const lines = await loadSurf(cs); surf = lines && (await measureSurfOnly(p, lines)); } catch (_) { /* nothing more to say */ }
+      res = { status: 'failed', pos: p, error: e.message || String(e), surf, coast: cs };
     }
     if (key !== C.key) return;            // the site moved on while this was out
     settle(A, q, res);
@@ -252,12 +256,13 @@
     if (!r || !g) return;
     const head = t => h('div', { class: 'coast-head' }, '🌊 ', t);
     if (r.status === 'nopos') { box.appendChild(head('Give the site’s Instrumentation Coordinates (or place it on the map) and its distance to the sea is worked out here, with the category it suggests.')); return; }
-    if (r.status === 'outside') { box.appendChild(head('This site is outside Queensland’s coast, which is all the coastline here covers: choose the category from the guide.')); return; }
+    if (r.status === 'outside') { box.appendChild(head(`${r.state && r.state !== 'Australia' ? `The page doesn’t have ${r.state}’s coastline yet` : 'This site isn’t in an Australian state the page has a coastline for'} (it has ${S.regions ? S.regions.covered().filter(c => S.regions.has(c, 'coast')).map(S.regions.short).join(' and ') : 'Queensland'}’s): choose the category from the guide.`)); return; }
     if (r.status === 'busy') { box.appendChild(head(`Measuring how far ${r.pos.what} is from the sea…`)); return; }
     if (r.status === 'failed') {
       const kept = (A.session.prefill[q.code] || {}).coast === posKey(r.pos);
-      box.appendChild(head(kept ? `Couldn’t reach QSpatial’s coastline just now (${r.error}); the suggestion below was measured for this position before.`
-        : `Couldn’t reach QSpatial’s coastline (${r.error}), so there is no suggestion: choose from the guide.`));
+      const src = (r.coast && r.coast.source) || 'the coastline';
+      box.appendChild(head(kept ? `Couldn’t reach ${src} just now (${r.error}); the suggestion below was measured for this position before.`
+        : `Couldn’t reach ${src} (${r.error}), so there is no suggestion: choose from the guide.`));
       if (r.surf != null) box.appendChild(h('div', null, `The nearest surf beach is ${dist(r.surf)} away; check the other shores yourself.`));
       box.appendChild(h('div', { class: 'coast-acts' }, h('button', { type: 'button', class: 'btn-mini', onclick: () => { C.key = ''; sync(A); } }, '↻ Try again')));
       return;
@@ -421,7 +426,7 @@
       body.appendChild(h('dl', { class: 'guide-dl' }, g.grades.map(x => [h('dt', null, `${x.code} — ${x.name}`), h('dd', null, x.text)])));
     }
     if ((g.notes || []).length) { body.appendChild(h('h3', null, 'Good to know')); body.appendChild(h('ul', null, g.notes.map(n => h('li', null, n)))); }
-    if (g.how) { body.appendChild(h('h3', null, 'How the suggestion is worked out')); body.appendChild(h('p', null, g.how, ' ', h('span', { class: 'muted' }, CFG.credit))); }
+    if (g.how) { body.appendChild(h('h3', null, 'How the suggestion is worked out')); body.appendChild(h('p', null, g.how, ' ', h('span', { class: 'muted' }, (r && r.coast && r.coast.credit) || (coastOf(C.res && C.res.pos) || {}).credit || ''))); }
     if (g.source) body.appendChild(h('p', { class: 'muted guide-src' }, 'Source: ', g.source));
     const dlg = h('dialog', { class: 'guide-dlg', id: 'guideDlg', 'aria-labelledby': 'guideTitle' },
       h('div', { class: 'dlg-head' }, h('h2', { id: 'guideTitle' }, g.title || 'Guide'),
@@ -434,6 +439,8 @@
     dlg.showModal();
   }
 
+  // The state outlines arrive after a first guess: a site near a border may read differently.
+  if (S.regions) S.regions.onReady(() => { if (C.app) sync(C.app); });
   S.coast = { sync, summary, node, openGuide, site, measure, suggest, withinText, compare, CFG, _C: C };
   S.suggesters = Object.assign(S.suggesters || {}, { coast: S.coast });
 })(typeof window !== 'undefined' ? window : globalThis);
