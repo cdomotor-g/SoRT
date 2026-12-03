@@ -24,6 +24,7 @@
   const NAMES = { qld: 'Queensland', nsw: 'New South Wales', vic: 'Victoria', sa: 'South Australia', wa: 'Western Australia', tas: 'Tasmania', nt: 'the Northern Territory', act: 'the ACT' };
   const SHORT = { qld: 'Queensland', nsw: 'NSW', vic: 'Victoria', sa: 'South Australia', wa: 'Western Australia', tas: 'Tasmania', nt: 'the Northern Territory', act: 'the ACT' };
   const NSW_SIX = 'https://portal.spatial.nsw.gov.au/server/rest/services';
+  const VIC_AGOL = 'https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services';
 
   /* ---------------- each state's services ---------------- */
   const SERVICES = {
@@ -83,8 +84,26 @@
         source: 'NSW’s acid sulfate soil risk maps', short: 'NSW' },
       attribution: '© Spatial Services, NSW Department of Customer Service; Transport for NSW — CC BY 4.0',
       credit: '© NSW Spatial Services — CC BY 4.0'
+    },
+    vic: {
+      // Victoria's imagery (Vicmap Basemaps) needs a login, so world imagery stands in. Everything below is
+      // Vicmap's open data on the State's ArcGIS Online host — features you can query, not drawn maps.
+      contours: { url: `${VIC_AGOL}/Vicmap_Elevation_STATEWIDE_10_to_20_metre/FeatureServer`, layer: 6,
+        // One layer at 10 m (metro areas have finer 1–5 m contours in another service, not used yet), thinned for the wider intervals.
+        options: { 10: { where: null }, 20: { where: 'MOD(altitude,20)=0' }, 50: { where: 'MOD(altitude,50)=0' } }, preferred: '10' },
+      cadastre: { url: `${VIC_AGOL}/Vicmap_Parcel/FeatureServer`, parcels: 0, lot: 'parcel_lot_number', plan: 'parcel_plan_number',
+        road: { sublayer: 0, where: "parcel_road = 'Y'", source: 'Vicmap parcels marked as road' } },
+      rail: { url: `${VIC_AGOL}/Vicmap_Transport/FeatureServer`, layer: 3, where: "feature_type_code IN ('railway','rail_siding','rail_tourist')" },
+      marks: { kind: 'vic', url: `${VIC_AGOL}/Vicmap_Position/FeatureServer/0`, source: 'Vicmap Position',
+        credit: 'State survey marks © State of Victoria (Department of Transport and Planning), CC BY 4.0' },
+      bridges: { kind: 'vic', authority: 'Department of Transport and Planning', authorityShort: 'DTP',
+        roads: `${VIC_AGOL}/Vicmap_Transport/FeatureServer/1`, lga: `${VIC_AGOL}/Vicmap_Admin/FeatureServer/9`,
+        note: 'Bridges © State of Victoria (Department of Transport and Planning, Vicmap Transport), CC BY 4.0. A freeway, highway or arterial road is the Department of Transport and Planning’s (VicRoads); any other road, the council’s. A guide to who to ask, not a permit.' },
+      // No Victorian coastline or acid sulfate soil service found that answers without a login: the page says so.
+      attribution: '© State of Victoria (Department of Transport and Planning; Vicmap) — CC BY 4.0',
+      credit: '© State of Victoria — CC BY 4.0'
     }
-    // vic, sa, wa, tas, nt, act: not filled in yet — the national layers stand in.
+    // sa, wa, tas, nt, act: not filled in yet — the national layers stand in.
   };
   const NATIONAL = {
     imagery: { url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer', type: 'tile', label: 'world imagery (Esri)' },

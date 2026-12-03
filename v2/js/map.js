@@ -566,7 +566,7 @@
       await withTimeout(fl.load(), CFG.timeouts.layer, 'Contours');
       const q = fl.capabilities && fl.capabilities.query;
       if (q && q.supportsQuantization === false) throw new Error('the server can’t simplify contours');
-      const elev = (fl.fields || []).find(f => /small-integer|integer|single|double|long/.test(String(f.type)) && /elev|contour|height|^alt$|value|^z$/i.test(f.name));
+      const elev = (fl.fields || []).find(f => /small-integer|integer|single|double|long/.test(String(f.type)) && /elev|contour|height|^alt(itude)?$|value|^z$/i.test(f.name));
       if (elev) { fl.labelingInfo = [{ labelExpressionInfo: { expression: `Text(Round($feature.${elev.name}, 1)) + ' m'` }, symbol: { type: 'text', color: [40, 30, 15], haloColor: [255, 255, 255, 0.9], haloSize: 1, font: { size: 9, weight: 'bold' } }, minScale: 8000, maxScale: 0, labelPlacement: 'center-along' }]; fl.labelsVisible = true; }
       if (want !== M.contour || stale(gen)) return;
       M.layers.contour = fl; addOrdered(fl, 'contour');
@@ -678,6 +678,16 @@
     const E = M.esri, t0 = now(), gen = M.gen, rail = svc().rail;
     if (!rail) { diag('rail', 'none here', `no rail layer for ${svc().name} yet`); return; }
     try {
+      if (rail.layer != null) {   // a feature service (Victoria): drawn here, not by the server
+        const fl = new E.FeatureLayer({ url: `${rail.url}/${rail.layer}`, definitionExpression: rail.where || undefined, minScale: CFG.dynamicMinScale, maxScale: 0,
+          renderer: { type: 'simple', symbol: { type: 'simple-line', color: [60, 60, 60, 0.95], width: 2, style: 'long-dash' } } });
+        await withTimeout(fl.load(), CFG.timeouts.layer, 'Rail');
+        if (stale(gen)) return;
+        fl.visible = M.on.rail;
+        M.layers.rail = fl; addOrdered(fl, 'rail');
+        diag('rail', 'loaded', `layer ${rail.layer}`, now() - t0);
+        return;
+      }
       let ids = rail.sublayers ? rail.sublayers.slice() : null;
       if (rail.resolve) try {
         const j = await getJson(rail.url + '?f=json', 'Rail schema');
@@ -742,7 +752,7 @@
   async function fetchMarks(a) {
     const mc = svc().marks;
     if (!mc) { diag('marks', 'none here', `no survey marks for ${svc().name} yet`); return []; }
-    return mc.kind === 'nsw' ? fetchMarksNsw(a, mc) : fetchMarksQld(a, mc);
+    return mc.kind === 'nsw' ? fetchMarksNsw(a, mc) : mc.kind === 'vic' ? fetchMarksVic(a, mc) : fetchMarksQld(a, mc);
   }
   const nearestMarks = (a, list) => list.map(m => Object.assign(m, { d: near(a, m) })).filter(m => m.d <= CFG.marks.radiusM)
     .sort((x, y) => x.d - y.d).slice(0, CFG.marks.max)
@@ -764,6 +774,28 @@
         const type = String(at.marktype || '').trim(), ahd = parseFloat(at.ahdheight_label);
         list.push({ id: `${type}${at.marknumber}`, name: `${type} ${at.marknumber}${at.trigname ? ` (${String(at.trigname).trim()})` : ''}`, lat: g.y, lon: g.x,
           ahd: isFinite(ahd) ? ahd : null, condition: NSW_MARK_STATUS[String(at.markstatus || '').toUpperCase()] || '', lastVisit: '', report: '', type });
+      });
+      const out = nearestMarks(a, list);
+      diag('marks', 'loaded', `${out.length} within ${U().fmtDist(CFG.marks.radiusM)}`, now() - t0);
+      return out;
+    } catch (e) { diag('marks', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); return null; }
+  }
+  // Victoria's survey marks (Vicmap Position): marks recorded removed, replaced, destroyed or abandoned are left out.
+  async function fetchMarksVic(a, mc) {
+    const t0 = now();
+    try {
+      const b = boxM(a, CFG.marks.radiusM);
+      const params = new URLSearchParams({ where: "status IS NULL OR status NOT IN ('REMOVED','REPLACED','DESTROYED','ABANDONED','NOT USED')", geometry: `${b.w},${b.s},${b.e},${b.n}`,
+        geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: 'mark_id,name,nine_figure_no,status,ahd_height,symbol', returnGeometry: 'true', f: 'json' });
+      const j = await getJson(`${mc.url}/query?${params}`, 'Survey marks', CFG.timeouts.query);
+      if (!j || j.error || !Array.isArray(j.features)) throw new Error((j && j.error && j.error.message) || 'the survey register gave no usable answer');
+      const list = [];
+      j.features.forEach(ft => {
+        const at = ft.attributes || {}, g = ft.geometry || {};
+        if (at.mark_id == null || g.x == null) return;
+        const ahd = parseFloat(at.ahd_height), st = String(at.status || '').toUpperCase();
+        list.push({ id: `V${at.mark_id}`, name: `${titleCase(at.name || 'Survey mark')}${at.nine_figure_no ? ` (${at.nine_figure_no})` : ''}`, lat: g.y, lon: g.x,
+          ahd: isFinite(ahd) ? ahd : null, condition: st && st !== 'OK' ? titleCase(st) : '', lastVisit: '', report: '', type: String(at.symbol || '') });
       });
       const out = nearestMarks(a, list);
       diag('marks', 'loaded', `${out.length} within ${U().fmtDist(CFG.marks.radiusM)}`, now() - t0);
@@ -815,7 +847,7 @@
   async function fetchBridges(a) {
     const bc = svc().bridges;
     if (!bc) { diag('bridges', 'none here', `no bridge data for ${svc().name} yet`); return []; }
-    return bc.kind === 'nsw' ? fetchBridgesNsw(a, bc) : fetchBridgesQld(a, bc);
+    return bc.kind === 'nsw' ? fetchBridgesNsw(a, bc) : bc.kind === 'vic' ? fetchBridgesVic(a, bc) : fetchBridgesQld(a, bc);
   }
   // The point halfway along a run of points, by length.
   function midway(pts) {
@@ -865,6 +897,37 @@
         const mid = midway(longest.map(([lon, lat]) => ({ lat, lon })));
         return { kind: 'nsw', key: `n${g.ids.sort((x, y) => x - y)[0]}`, name: '', type: g.foot ? 'Footbridge' : 'Road bridge', lat: mid.lat, lon: mid.lon, pts: g.pts, paths: g.paths,
           roads: [], road: { name: g.name, hier: g.hier, cls: null } };
+      });
+      const out = bridgesNear(a, list);
+      diag('bridges', 'loaded', `${out.length} within ${U().fmtDist(CFG.bridges.radiusM)}`, now() - t0);
+      return out;
+    } catch (e) { diag('bridges', e.isTimeout ? 'timed out' : 'failed', e.message, now() - t0); return null; }
+  }
+  const VIC_CLASS = { 0: 'freeway', 1: 'highway', 2: 'arterial road', 3: 'sub-arterial road', 4: 'collector road', 5: 'local road' };
+  // Victoria: Vicmap Transport's road lines marked as a bridge or footbridge, a bridge's pieces joined into one.
+  async function fetchBridgesVic(a, bc) {
+    const t0 = now();
+    try {
+      const b = boxM(a, CFG.bridges.radiusM);
+      const j = await getJson(`${bc.roads}/query?${new URLSearchParams({ where: "feature_type_code IN ('bridge','foot_bridge') AND (road_status IS NULL OR road_status <> 'D')",
+        geometry: `${b.w},${b.s},${b.e},${b.n}`, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects',
+        outFields: 'objectid,feature_type_code,ezi_road_name,structure_name,class_code,route_no', returnGeometry: 'true', geometryPrecision: '6', f: 'geojson' })}`, 'Bridges', CFG.timeouts.query);
+      if (!j || j.error || !Array.isArray(j.features)) throw new Error((j && j.error && j.error.message) || 'the road data gave no usable answer');
+      const groups = [];
+      j.features.forEach(f => {
+        const paths = linesOf(f.geometry); if (!paths.length) return;
+        const p = f.properties || {};
+        const name = titleCase(String(p.ezi_road_name || '').trim()), foot = p.feature_type_code === 'foot_bridge';
+        const pts = paths.flat().map(([lon, lat]) => ({ lat, lon }));
+        const same = groups.find(g => g.name === name && g.foot === foot && pts.some(x => g.pts.some(y => near(x, y) <= CFG.bridges.mergeM)));
+        if (same) { same.paths.push(...paths); same.pts.push(...pts); same.ids.push(p.OBJECTID || p.objectid); return; }
+        groups.push({ name, foot, cc: p.class_code, route: p.route_no, title: titleCase(String(p.structure_name || '').trim()), paths, pts, ids: [p.OBJECTID || p.objectid] });
+      });
+      const list = groups.map(g => {
+        const longest = g.paths.reduce((x, l) => (l.length > x.length ? l : x), g.paths[0]);
+        const mid = midway(longest.map(([lon, lat]) => ({ lat, lon })));
+        return { kind: 'vic', key: `v${g.ids.sort((x, y) => x - y)[0]}`, name: g.title, type: g.foot ? 'Footbridge' : 'Road bridge', lat: mid.lat, lon: mid.lon, pts: g.pts, paths: g.paths,
+          roads: [], road: { name: g.name, hier: VIC_CLASS[g.cc] || '', classCode: g.cc, number: g.route ? String(g.route) : '', foot: g.foot, cls: null } };
       });
       const out = bridgesNear(a, list);
       diag('bridges', 'loaded', `${out.length} within ${U().fmtDist(CFG.bridges.radiusM)}`, now() - t0);
@@ -1035,9 +1098,29 @@
     else r.cls = r.failed ? 'unknown' : 'local';
     return r;
   }
+  // Victoria: whose road a bridge carries, from Vicmap's road class: a freeway, highway or arterial road (class 0–2) is the
+  // Department of Transport and Planning's, any other the council's (the council from the LGA boundary at the bridge).
+  async function roadClassVic(br) {
+    const bc = svc().bridges, r = Object.assign({}, br.road);
+    const j = await getJson(`${bc.lga}/query?${new URLSearchParams({ where: '1=1', geometry: `${br.lon},${br.lat}`, geometryType: 'esriGeometryPoint', inSR: '4326',
+      spatialRel: 'esriSpatialRelIntersects', outFields: 'lga_name,lga_official_name', returnGeometry: 'false', f: 'json' })}`, 'Boundaries', CFG.timeouts.query).catch(() => null);
+    const l = j && j.features && j.features[0] ? j.features[0].attributes || {} : null;
+    r.lga = l ? titleCase(l.lga_official_name || `${l.lga_name} Council`) : '';
+    r.failed = r.classCode == null;
+    r.cls = r.failed ? 'unknown' : (r.classCode <= 2 && !r.foot ? 'tmr' : 'council');
+    return r;
+  }
+  function ownerOfVic(b) {
+    const bc = svc().bridges || {}, r = b.road || {}, council = r.lga || 'the council', road = r.name || 'an unnamed road';
+    if (!b.asked) return { cls: 'council', who: `Normally ${council}`, why: 'Working out whose road it carries…' };
+    if (r.cls === 'tmr') return { cls: 'tmr', who: bc.authority, why: `It carries ${road}, ${r.hier ? `a ${r.hier}` : 'a main road'}${r.number ? ` (route ${r.number})` : ''} — the Department of Transport and Planning’s (VicRoads)` };
+    if (r.cls === 'council') return { cls: 'council', who: `Normally ${council}`, why: `It carries ${road}${r.hier ? `, a ${r.hier}` : ''} — ${r.foot ? 'a footbridge: normally the council’s, or the land manager’s on public land' : 'not a freeway, highway or arterial road — normally the council’s'} (a private road is the landholder’s)` };
+    return { cls: 'unknown', who: `Normally ${council}`, why: `It carries ${road} — its road class isn’t recorded, so whether it’s a main road isn’t known` };
+  }
   // Fill in each bridge's road and contacts; the list is redrawn as they land.
   async function enrichBridges(list) {
     await Promise.all(list.map(async br => {
+      if (br.kind === 'vic') { br.road = await roadClassVic(br).catch(() => Object.assign({}, br.road, { cls: 'unknown', failed: true })); br.asked = true; return; }
       if (br.kind === 'nsw') { br.road = await roadClassNsw(br).catch(() => Object.assign({}, br.road, { cls: 'unknown', failed: true })); br.asked = true; return; }
       const [road, contact] = await Promise.all([br.kind === 'qrt' ? roadCarried(br).catch(() => null) : Promise.resolve(null), contactsAt(br.lat, br.lon)]);
       br.road = road; br.contact = contact; br.asked = true;
@@ -1059,6 +1142,7 @@
   }
   function ownerOf(b) {
     if (b.kind === 'nsw') return ownerOfNsw(b);
+    if (b.kind === 'vic') return ownerOfVic(b);
     const r = b.road && !b.road.none ? b.road : null;
     const local = b.contact && b.contact.local ? b.contact.local.name : '';
     const council = local || (r && r.lga ? `${r.lga} Council` : 'the council');
@@ -1094,8 +1178,9 @@
     return r ? `${kind} on ${r}` : kind;
   }
   // A bridge the State's road authority manages (drawn darker red).
-  const stateBridge = b => b.kind === 'tmr' || (b.kind === 'nsw' && b.road && b.road.cls === 'tmr');
+  const stateBridge = b => b.kind === 'tmr' || ((b.kind === 'nsw' || b.kind === 'vic') && b.road && b.road.cls === 'tmr');
   function bridgeWhat(b) {
+    if (b.kind === 'vic') return [b.road && b.road.hier ? cap(b.road.hier) : '', b.road && b.road.number ? `Route ${b.road.number}` : ''].filter(Boolean).join(' · ');
     if (b.kind === 'nsw') return [b.road && b.road.category ? `${b.road.category} road` : '', b.road && b.road.hier ? cap(b.road.hier) : ''].filter(Boolean).join(' · ');
     if (b.kind === 'tmr') {
       const roads = b.roads.map(r => (r.on && r.over ? `on and over ${r.name}` : r.over ? `over ${r.name}` : `carries ${r.name}`));
@@ -1604,7 +1689,7 @@
     }
     // Bridges: the ones on the map, and who manages each.
     const bcfg = svc().bridges;
-    el.appendChild(h('h4', { title: `Road bridges on the map (from those within 1 km), numbered BR1… by distance, and who manages each: ${bcfg && bcfg.kind === 'nsw' ? 'Transport for NSW for a bridge carrying a State road, otherwise the council (or a national park or State forest)' : 'Transport and Main Roads for a bridge on its register of State-controlled bridges, otherwise whoever manages the road it carries'}. A bridge over a creek often sits outside the road reserve — the creek’s bed is a parcel of its own, so the reserve stops at each bank — but it is still the road’s.` },
+    el.appendChild(h('h4', { title: `Road bridges on the map (from those within 1 km), numbered BR1… by distance, and who manages each: ${bcfg && bcfg.kind === 'nsw' ? 'Transport for NSW for a bridge carrying a State road, otherwise the council (or a national park or State forest)' : bcfg && bcfg.kind === 'vic' ? 'the Department of Transport and Planning for a bridge carrying a freeway, highway or arterial road, otherwise the council' : 'Transport and Main Roads for a bridge on its register of State-controlled bridges, otherwise whoever manages the road it carries'}. A bridge over a creek often sits outside the road reserve — the creek’s bed is a parcel of its own, so the reserve stops at each bank — but it is still the road’s.` },
       'Bridges ', h('span', { class: 'hint' }, 'on the map — who manages them')));
     if (!M.on.bridges) el.appendChild(h('p', { class: 'hint' }, 'Switched off.'));
     else if (M.anchor && !bcfg) el.appendChild(h('p', { class: 'hint' }, `Not available for ${svc().name} yet — the page has bridges for ${RG().covered().map(RG().short).join(' and ')}.`));
@@ -1618,7 +1703,7 @@
           h('div', null, bridgeTitle(b), what ? [h('br'), h('span', { class: 'hint' }, what)] : null, h('br'),
             'Managed by ', h('b', null, o.who), h('br'), h('span', { class: 'hint' }, o.why),
             c ? [h('br'), 'Contact: ', c.name, c.phone ? [' · ', h('a', { href: `tel:${c.phone.replace(/[^0-9+]/g, '')}` }, c.phone)] : null,
-              c.email ? [' · ', h('a', { href: `mailto:${c.email}` }, c.email)] : null] : !b.asked && b.kind !== 'nsw' ? [h('br'), h('span', { class: 'hint' }, 'Contact: asking QLDTraffic’s road lookup…')] : null,
+              c.email ? [' · ', h('a', { href: `mailto:${c.email}` }, c.email)] : null] : !b.asked && b.kind !== 'nsw' && b.kind !== 'vic' ? [h('br'), h('span', { class: 'hint' }, 'Contact: asking QLDTraffic’s road lookup…')] : null,
             h('br'), h('span', { class: 'hint' }, b.away))));
       });
       const off = M.bridges.length - M.shown.length;

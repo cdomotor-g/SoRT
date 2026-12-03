@@ -4,7 +4,7 @@
      cd SoRT && python3 -m http.server 8642 --bind 127.0.0.1 &
      node v2/tests/e2e.cjs [scenario ...]        # all scenarios when none named
 
-   Scenarios: oldforum, station, copy, acma, playbook, shared, live, delete, editor, tasks, manual, particulars, bureau, layout, help, cutover, map, coast, soil, pictures, refine, mapwork, jump. They use the live Flood-Net
+   Scenarios: oldforum, station, copy, acma, playbook, shared, live, delete, editor, tasks, manual, particulars, bureau, layout, help, cutover, map, coast, soil, nsw, vic, pictures, refine, mapwork, jump. They use the live Flood-Net
    API (and, for "map", the Esri CDN and the Queensland map services); GitHub is
    always a stand-in (an in-memory contents API), so nothing is ever written.
    "coast" gives QSpatial's coastline a stand-in too: one straight shore, so the
@@ -1415,15 +1415,49 @@ const scenarios = {
     await p.waitForFunction(() => /Suggests|Nothing here to suggest/.test((document.querySelector('#soil-assSoil') || {}).textContent || ''), null, { timeout: 40000 });
     const soil = await p.innerText('#soil-assSoil');
     ok(/NSW 1:25 000 map|Council planning map|NSW council planning map/.test(soil), `the soil card reads NSW's acid sulfate soil maps (${soil.replace(/\s+/g, ' ').slice(0, 200)})`);
-    // Wodonga, Victoria: no State layers here yet — world imagery, and the page says what it lacks.
+    // Perth, Western Australia: no State layers here yet — world imagery, and the page says what it lacks.
     await p.newSession();
-    await byHand('Zzyzx Wodonga AL', '-36.1210, 146.8880');
-    await p.waitForFunction(() => SoRT.mapView._M.region === 'vic', null, { timeout: 30000 });
-    await p.waitForFunction(() => /Not available for Victoria/.test(document.querySelector('.map-side').textContent), null, { timeout: 30000 });
+    await byHand('Zzyzx Perth AL', '-31.9505, 115.8605');
+    await p.waitForFunction(() => SoRT.mapView._M.region === 'wa', null, { timeout: 30000 });
+    await p.waitForFunction(() => /Not available for Western Australia/.test(document.querySelector('.map-side').textContent), null, { timeout: 30000 });
     ok(await p.evaluate(() => /arcgisonline/.test(SoRT.mapView._M.layers.imagery.url) && !SoRT.mapView._M.layers.parcels
-      && document.querySelector('.map-tools select[aria-label=Contours]').disabled), 'in Victoria: world imagery, no State layers, contours greyed out');
+      && document.querySelector('.map-tools select[aria-label=Contours]').disabled), 'in Western Australia: world imagery, no State layers, contours greyed out');
+    ok(/doesn’t have Western Australia’s coastline yet/.test(await p.innerText('#coast-infraOptions')) && /doesn’t have Western Australia’s soil maps yet/.test(await p.innerText('#soil-assSoil')),
+      'and the coast and soil cards say Western Australia isn’t covered yet');
+    ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
+    await p.context().close();
+  },
+  // A station in Victoria: Vicmap's open layers (parcels, contours, rail, survey marks, road bridges) — live. Its
+  // imagery needs a login, so world imagery stands in; no coastline or soil map here yet.
+  async vic(b) {
+    const p = await page(b, { map: true });
+    await p.fill('#stationSearch', 'Zzyzx Qqq Creek');
+    await p.waitForFunction(() => /No station by that name/.test(document.querySelector('.station-find .hint').textContent), null, { timeout: 20000 });
+    await p.click('.station-find .hint button:has-text("Enter it by hand")');
+    await p.fill('.manual-grid [name=name]', 'Zzyzx Yarra AL');
+    await p.fill('.manual-grid [name=pos]', '-37.8000, 144.9950');
+    await p.selectOption('.manual-grid [name=measures]', 'river');
+    await p.click('.manual-grid button:has-text("Use this station")');
+    await p.waitForSelector('.station-card', { timeout: 10000 });
+    await p.waitForFunction(() => { const s = document.querySelector('.map-status'); return s && s.hidden; }, null, { timeout: 90000 });
+    await p.waitForFunction(() => SoRT.mapView._M.region === 'vic' && SoRT.mapView._M.layers.parcels, null, { timeout: 30000 });
+    const st = await p.evaluate(() => { const M = SoRT.mapView._M; return { imagery: M.layers.imagery && M.layers.imagery.url, contour: M.contour,
+      opts: [...document.querySelectorAll('.map-tools select[aria-label=Contours] option')].map(o => o.value).join(), fields: M.layers.parcels.outFields }; });
+    ok(/arcgisonline/.test(st.imagery), `Victoria's imagery needs a login, so world imagery stands in (${st.imagery})`);
+    ok(st.opts === 'off,10,20,50' && st.contour === '10', `Victoria's contour spacings, 10 m to start (${st.opts}; ${st.contour})`);
+    ok(st.fields.includes('parcel_lot_number') && st.fields.includes('parcel_plan_number'), 'property boundaries carry Victoria’s lot and plan numbers');
+    await p.waitForFunction(() => SoRT.mapView._M.marks.length > 0, null, { timeout: 30000 });
+    ok(/Vicmap Position|\(\d{9}\)/.test(await p.innerText('.map-side')), 'Victorian survey marks listed, from Vicmap Position');
+    await p.waitForFunction(() => { const M = SoRT.mapView._M; return M.bridges.length > 0 && M.bridges.every(b => b.asked); }, null, { timeout: 40000 });
+    const br = await p.evaluate(() => SoRT.mapView._M.bridges.map(b => ({ kind: b.kind, road: b.road && b.road.name, cls: b.road && b.road.cls, lga: b.road && b.road.lga })));
+    await p.evaluate(() => { SoRT.mapView._M.view.zoom = 15; });
+    await p.waitForFunction(() => SoRT.app.session.map.bridges.length > 0, null, { timeout: 20000 });
+    const stored = await p.evaluate(() => SoRT.app.session.map.bridges.map(b => `${b.ref}: ${b.title} — ${b.who}`));
+    ok(br.every(b => b.kind === 'vic') && br.some(b => b.cls === 'tmr') && br.some(b => b.lga), `bridges from Vicmap's road data, a main road's among them (${br.map(b => `${b.road}: ${b.cls}`).join('; ')})`);
+    ok(stored.length && stored.every(t => /Department of Transport and Planning|Normally \S/.test(t)), `each on the map says who manages it (${stored.join('; ')})`);
+    ok(await p.evaluate(() => /Vicmap/.test(SoRT.app.session.map.credits.bridges) && /State of Victoria/.test(SoRT.app.session.map.credits.marks)), 'Word’s credit lines name Victoria’s data');
     ok(/doesn’t have Victoria’s coastline yet/.test(await p.innerText('#coast-infraOptions')) && /doesn’t have Victoria’s soil maps yet/.test(await p.innerText('#soil-assSoil')),
-      'and the coast and soil cards say Victoria isn’t covered yet');
+      'the coast and soil cards say Victoria isn’t covered yet');
     ok(!p.errors.length, `no page errors ${p.errors.join('; ')}`);
     await p.context().close();
   },

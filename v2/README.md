@@ -83,7 +83,12 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
   `tools/build-states.mjs`) and holds each state's services in one table.
   Queensland and New South Wales have their own imagery, contours, cadastre
   (property boundaries and road reserve), rail, survey marks, bridges,
-  coastline and acid sulfate soil maps; anywhere else in Australia the map
+  coastline and acid sulfate soil maps. Victoria has Vicmap's open data on
+  the State's ArcGIS Online host — property boundaries and road reserve,
+  contours (10 m, thinned to 20 or 50), rail, survey marks and bridges (a
+  freeway, highway or arterial road is the Department of Transport and
+  Planning's, any other the council's) — with world imagery, since Vicmap's
+  imagery needs a login, and no coastline or soil map yet; anywhere else in Australia the map
   shows world imagery and place names and says which layers it lacks there.
   The map switches when the station is in another state, and the world imagery
   stands in while a State's own won't load. To add a state, fill in its entry
