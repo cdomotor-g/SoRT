@@ -300,6 +300,14 @@
       if (f.floodnet === false && f.team) W(`${where}: a desktop task (floodnet: false) is never sent, so its team is unused`);
       if (f.wordNote != null && (typeof f.wordNote !== 'string' || f.floodnet !== false)) E(`${where}: wordNote is the words for a follow-up that stays in Word (floodnet: false)`);
     });
+    // A team's reminder, shown whenever it is picked for a task (tasks.js).
+    const tk = defs.tasks || {}, teamNames = new Set((tk.teams || []).map(n => String(n).toLowerCase()));
+    Object.entries(tk.teamNotes || {}).forEach(([team, n]) => {
+      const where = `tasks.teamNotes "${team}"`;
+      if (!teamNames.has(team.toLowerCase())) W(`${where}: not one of tasks.teams, so only "Another team…" can pick it`);
+      if (!n || typeof n.text !== 'string' || !n.text.trim()) E(`${where}: no text`);
+      if (n && n.link != null && !(n.link && typeof n.link.label === 'string' && n.link.label.trim() && /^https:\/\//.test(n.link.url || ''))) E(`${where}: link must be {"label", "url": "https://…"}`);
+    });
     return { errors, warnings };
   }
 

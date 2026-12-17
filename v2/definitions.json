@@ -1,6 +1,6 @@
 {
   "schema": "sort-definitions/2",
-  "version": 16,
+  "version": 17,
   "meta": {
     "appTitle": "SoRT Forum Scope Builder",
     "updated": "2026-11-27",
@@ -2852,9 +2852,19 @@
       "Property Services",
       "Radio licensing",
       "OTE",
-      "ID"
+      "ID",
+      "Stakeholder Engagement"
     ],
-    "note": "Tasks go to Flood-Net's Tasks tab for review; Flood-Net decides who may create them. 'enabled' switches the task controls on (on since 1 Nov 2026, when Flood-Net's receiving screen went live). 'team' on a follow-up: {hub:true} = the station's hub team, or {name}. A follow-up with \"floodnet\": false is a desktop task: it stays in the Word tables and is never sent.",
+    "teamNotes": {
+      "Stakeholder Engagement": {
+        "text": "Stakeholder Engagement take a task only once their request form is filled in. Fill it in before you hand them this task.",
+        "link": {
+          "label": "Stakeholder Engagement request form (Bureau login needed)",
+          "url": "https://bom365.sharepoint.com/sites/int-FloodWarningInfrastructureNetworkProgram2/_layouts/15/listforms.aspx?cid=MmIxODk0MTUtYjJhMi00Yzc2LTk5MDMtN2IwZGUxODRjZGZk&nav=ZDgxOGQ0ZDYtMTYzZi00ZTUzLTk1YzctYzYxNmNmZTA4MjYw"
+        }
+      }
+    },
+    "note": "Tasks go to Flood-Net's Tasks tab for review; Flood-Net decides who may create them. 'enabled' switches the task controls on (on since 1 Nov 2026, when Flood-Net's receiving screen went live). 'teamNotes' gives a team a reminder (and a link) shown whenever it is picked, and added to the task sent to Flood-Net and to the Word follow-up row. 'team' on a follow-up: {hub:true} = the station's hub team, or {name}. A follow-up with \"floodnet\": false is a desktop task: it stays in the Word tables and is never sent.",
     "enabled": true
   },
   "guides": {

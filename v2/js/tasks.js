@@ -40,6 +40,22 @@
     (cfg(A).teams || []).forEach(n => out.push({ value: `name:${n}`, label: n, team: { name: n } }));
     return out;
   }
+  // A team's reminder (definitions tasks.teamNotes): Stakeholder Engagement,
+  // for one, take a task only once their request form is filled in.
+  function teamNote(A, t) {
+    if (!t || !t.name) return null;
+    const notes = cfg(A).teamNotes || {}, key = Object.keys(notes).find(k => k.toLowerCase() === t.name.trim().toLowerCase());
+    return key ? notes[key] : null;
+  }
+  const noteText = n => n.text + (n.link ? `\n${n.link.label}: ${n.link.url}` : '');
+  const withNote = (A, t, detail) => { const n = teamNote(A, t); return n ? (detail ? detail + '\n' : '') + noteText(n) : detail; };
+  function fillNote(A, box, t) {
+    const n = teamNote(A, t);
+    box.innerHTML = ''; box.hidden = !n;
+    if (n) box.append('⚠ ', n.text, ...(n.link ? [' ', h('a', { href: n.link.url, target: '_blank', rel: 'noopener' }, n.link.label + ' ↗')] : []));
+    return box;
+  }
+  const noteBox = (A, t) => fillNote(A, h('div', { class: 'fu-team-note', role: 'note' }), t);
   const teamValue = t => (!t ? '' : t.hub ? `hub:${t.hub}` : `name:${t.name}`);
   const teamLabel = (A, t) => (!t ? 'no team yet' : t.label || (t.hub ? (hubTeam(A.session.station) || t.hub) : t.name));
   function shortTitle(text) {
@@ -56,9 +72,9 @@
       const t = st.task || (st.task = { send: !!(rules[f.id] && rules[f.id].team), team: teamFor(A, rules[f.id]) });
       if (!t.send || f.done || desktop(rules[f.id])) return;   // a desktop task stays in Word
       out.push({ ref: f.id, title: (rules[f.id] && rules[f.id].taskTitle) || shortTitle(f.text),
-        detail: f.text + (f.link ? `\n${f.link.label}: ${f.link.url}` : ''), team: t.team, sentAt: t.sentAt || null });
+        detail: withNote(A, t.team, f.text + (f.link ? `\n${f.link.label}: ${f.link.url}` : '')), team: t.team, sentAt: t.sentAt || null });
     });
-    (s.tasks || []).forEach(t => out.push({ ref: t.ref, title: t.title, detail: t.detail || '', team: t.team, due: t.due || '', sentAt: t.sentAt || null }));
+    (s.tasks || []).forEach(t => out.push({ ref: t.ref, title: t.title, detail: withNote(A, t.team, t.detail || ''), team: t.team, due: t.due || '', sentAt: t.sentAt || null }));
     return out;
   }
   function payload(A, list) {
@@ -90,7 +106,7 @@
   }
 
   /* ---------------- on the page ---------------- */
-  function teamSelect(A, current, onPick) {
+  function teamSelect(A, current, onPick, note) {
     const sel = h('select', { class: 'fu-team', 'aria-label': 'Team' }, h('option', { value: '' }, '— choose a team —'));
     const choices = teamChoices(A);
     const cur = teamValue(current);
@@ -99,9 +115,11 @@
     sel.appendChild(h('option', { value: '__other' }, 'Another team…'));
     sel.addEventListener('change', ev => {
       const v = ev.target.value;
-      if (v === '__other') { const n = (G.prompt('The team’s name, as Flood-Net has it:') || '').trim(); if (n) onPick({ name: n, label: n }); else ev.target.value = cur; return; }
-      const c = choices.find(x => x.value === v);
-      onPick(c ? Object.assign({ label: c.label }, c.team) : null);
+      let t;
+      if (v === '__other') { const n = (G.prompt('The team’s name, as Flood-Net has it:') || '').trim(); if (!n) { ev.target.value = cur; return; } t = { name: n, label: n }; }
+      else { const c = choices.find(x => x.value === v); t = c ? Object.assign({ label: c.label }, c.team) : null; }
+      onPick(t);
+      if (note) fillNote(A, note, t);
     });
     return sel;
   }
@@ -128,6 +146,7 @@
       done.addEventListener('change', ev => { st.status = ev.target.checked ? 'done' : 'open'; st.at = Date.now(); A.changed({ light: true }); });
       const sendBox = h('input', { type: 'checkbox', checked: t.send && !f.done, disabled: f.done });
       sendBox.addEventListener('change', ev => { t.send = ev.target.checked; A.changed({ light: true }); });
+      const note = noteBox(A, t.team);
       root.appendChild(h('div', { class: 'fu' + (f.done ? ' done' : '') },
         h('label', { class: 'fu-check' }, done),
         h('div', { class: 'fu-body' },
@@ -135,8 +154,9 @@
           h('div', { class: 'fu-meta' }, whereText(f)),
           f.done ? null : desktop(rules[f.id]) ? h('div', { class: 'fu-meta fu-desk', title: 'Kept out of Flood-Net: whoever does it works from the Word table' }, rules[f.id].wordNote || 'Desktop task — stays in the Word tables, not sent to Flood-Net') : h('div', { class: 'fu-task' },
             h('label', { class: 'inline-check', title: 'Send it to Flood-Net as a task for a team' }, sendBox, ' Send as a task to'),
-            teamSelect(A, t.team, team => { t.team = team; t.send = true; A.changed({ light: true }); }),
-            t.sentAt ? h('span', { class: 'hint' }, ` sent to Flood-Net ${U().fmtWhen(t.sentAt)}`) : null))));
+            teamSelect(A, t.team, team => { t.team = team; t.send = true; A.changed({ light: true }); }, note),
+            t.sentAt ? h('span', { class: 'hint' }, ` sent to Flood-Net ${U().fmtWhen(t.sentAt)}`) : null),
+          f.done || desktop(rules[f.id]) ? null : note)));
     });
     // The forum's own tasks.
     const own = s.tasks = s.tasks || [];
@@ -145,7 +165,8 @@
     own.forEach((t, i) => root.appendChild(h('div', { class: 'fu' },
       h('div', { class: 'fu-body' },
         h('div', null, h('span', { class: 'owner' }, teamLabel(A, t.team)), ' ', h('b', null, t.title), t.detail ? ` — ${t.detail}` : '', t.due ? h('span', { class: 'hint' }, ` (by ${U().dmy(t.due)})`) : null),
-        h('div', { class: 'fu-meta' }, 'Goes in the scope table’s Follow-up Actions row', t.sentAt ? ` · sent to Flood-Net ${U().fmtWhen(t.sentAt)}` : '')),
+        h('div', { class: 'fu-meta' }, 'Goes in the scope table’s Follow-up Actions row', t.sentAt ? ` · sent to Flood-Net ${U().fmtWhen(t.sentAt)}` : ''),
+        noteBox(A, t.team)),
       h('button', { type: 'button', class: 'link', onclick: () => { own.splice(i, 1); A.changed(); } }, 'Remove'))));
     root.appendChild(addForm(A));
     // Send.
@@ -174,12 +195,14 @@
     const detail = h('textarea', { rows: 2, placeholder: 'Details (optional)' });
     const due = h('input', { type: 'date' });
     let team = null;
-    const sel = teamSelect(A, null, t => { team = t; });
+    const note = noteBox(A, null);
+    const sel = teamSelect(A, null, t => { team = t; }, note);
     box.appendChild(h('div', { class: 'fu-add-grid' },
       h('label', { class: 'fld fld-wide' }, h('span', { class: 'fld-label' }, 'Task'), title),
       h('label', { class: 'fld fld-wide' }, h('span', { class: 'fld-label' }, 'Details'), detail),
       h('label', { class: 'fld' }, h('span', { class: 'fld-label' }, 'Team'), sel),
       h('label', { class: 'fld' }, h('span', { class: 'fld-label' }, 'Due (optional)'), due),
+      note,
       h('div', null, h('button', { type: 'button', class: 'btn btn-primary', onclick: () => {
         if (!title.value.trim()) { A.toast('Say what needs doing.'); return; }
         const s = A.session; s.tasks = s.tasks || [];
@@ -192,12 +215,15 @@
   // The forum's own tasks belong in the Word copy's Follow-up Actions row too.
   function forWord(A) {
     if (!enabled(A)) return [];
-    return (A.session.tasks || []).map(t => ({ owner: teamLabel(A, t.team), text: t.title + (t.detail ? ` — ${t.detail}` : '') + (t.due ? ` (by ${U().dmy(t.due)})` : '') }));
+    return (A.session.tasks || []).map(t => {
+      const n = teamNote(A, t.team);
+      return Object.assign({ owner: teamLabel(A, t.team), text: t.title + (t.detail ? ` — ${t.detail}` : '') + (t.due ? ` (by ${U().dmy(t.due)})` : '') + (n ? ` — ${n.text}` : '') }, n && n.link ? { link: n.link } : {});
+    });
   }
   function summary(session) {
     const fu = Object.entries(session.followUpState || {}).filter(([, v]) => v.task && v.task.send).map(([id, v]) => ({ ref: id, team: v.task.team || null, sentAt: v.task.sentAt || null }));
     return fu.concat((session.tasks || []).map(t => ({ ref: t.ref, title: t.title, detail: t.detail, team: t.team || null, due: t.due || '', sentAt: t.sentAt || null })));
   }
 
-  S.tasks = { enabled, render, pending, payload, handoffUrl, send, forWord, summary, MAX_TASKS };
+  S.tasks = { enabled, render, pending, payload, handoffUrl, send, forWord, summary, teamNote, MAX_TASKS };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -71,7 +71,8 @@
       '**“Copied as plain text only”** means the browser refused the formatted copy: click anywhere on the page and press Copy again.'
     ] },
     { id: 'tasks', title: 'Handing tasks to teams (Flood-Net)', items: [
-      'A follow-up can go to Flood-Net as a task: tick **Send as a task to** and pick the team — the station’s hub team, SoRT Forum, Property Services, Radio licensing, OTE or ID. The forum’s own jobs go under **Other tasks from this forum**.',
+      'A follow-up can go to Flood-Net as a task: tick **Send as a task to** and pick the team — the station’s hub team, SoRT Forum, Property Services, Radio licensing, OTE, ID or Stakeholder Engagement. The forum’s own jobs go under **Other tasks from this forum**.',
+      '**Stakeholder Engagement** take a task only once their request form is filled in. Pick them and a reminder appears with a link to the **Stakeholder Engagement request form** (Bureau login needed). The reminder and the link also go with the task to Flood-Net, and into the Word follow-up row for the forum’s own tasks.',
       '**Create N tasks in Flood-Net ↗** opens Flood-Net with them filled in. Nothing is made until someone who may hand out tasks (a SoRT Forum member, or an administrator) checks them there and presses **Create**. If your account can’t, Flood-Net offers **Copy the link** to pass to someone who can.',
       'A **desktop task** (the local TBM to look up in HDB or the station file, for one) stays in the Word tables for technical staff and is never sent to Flood-Net.',
       'Sending again is safe: tasks already made are recognised and left out. Each team sees its tasks on Flood-Net’s **Tasks** tab; who is on a team is seen only by that team and Flood-Net’s administrators.'

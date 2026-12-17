@@ -559,9 +559,20 @@ const scenarios = {
     ok(teams.includes('Brisbane Hub') && teams.includes('SoRT Forum'), `teams suggested (${teams.join(', ')})`);
     await p.click('#followups .fu-add summary');
     await p.fill('#followups .fu-add input[type=text]', 'Check the gauge board datum');
+    ok(await p.$eval('#followups .fu-add .fu-team-note', e => e.hidden), 'no team reminder before a team is picked');
     await p.selectOption('#followups .fu-add select', 'name:OTE');
+    ok(await p.$eval('#followups .fu-add .fu-team-note', e => e.hidden), 'OTE has no reminder');
     await p.click('#followups .fu-add .btn-primary');
     await p.waitForTimeout(300);
+    // Stakeholder Engagement take a task only with their request form filled in.
+    if (!(await p.isVisible('#followups .fu-add input[type=text]'))) await p.click('#followups .fu-add summary');
+    await p.fill('#followups .fu-add input[type=text]', 'Tell the landholder about the works');
+    await p.selectOption('#followups .fu-add select', 'name:Stakeholder Engagement');
+    const seNote = await p.$eval('#followups .fu-add .fu-team-note', e => ({ shown: !e.hidden, text: e.textContent, href: (e.querySelector('a') || {}).href || '' }));
+    ok(seNote.shown && /request form is filled in/.test(seNote.text) && /Stakeholder Engagement request form \(Bureau login needed\)/.test(seNote.text) && /listforms\.aspx\?cid=/.test(seNote.href) && !/xsdata|sdata|TeamsCID/.test(seNote.href), 'Stakeholder Engagement picked: the form reminder and its link show');
+    await p.click('#followups .fu-add .btn-primary');
+    await p.waitForTimeout(300);
+    ok((await p.$$eval('#followups .fu .fu-team-note', e => e.filter(x => !x.hidden && !x.closest('.fu-add')).length)) === 1, 'the added task keeps the reminder in its row');
     const [tab] = await Promise.all([p.context().waitForEvent('page'), p.click('#followups .out-acts .btn')]);
     const url = tab.url();
     const data = JSON.parse(Buffer.from(url.split('#tasks=')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
@@ -571,12 +582,15 @@ const scenarios = {
     const refs = data.tasks.map(t => t.ref);
     ok(refs.includes('alertIds') && refs.includes('vegetationScope') && refs.includes('custom-1'), `follow-ups and the added task sent (${refs.join(', ')})`);
     ok(!refs.includes('tbmDetails'), 'the TBM desktop task stays out of the hand-off');
+    const seTask = data.tasks.find(t => t.team && t.team.name === 'Stakeholder Engagement');
+    ok(seTask && /request form is filled in/.test(seTask.detail) && /Stakeholder Engagement request form \(Bureau login needed\): https:\/\/bom365\.sharepoint\.com\//.test(seTask.detail), 'the reminder and the form link go with the task to Flood-Net');
     ok(JSON.stringify(data.tasks.find(t => t.ref === 'alertIds').team) === '{"hub":"brisbane"}', 'ALERT IDs task goes to the station’s hub team');
     ok((await p.$$eval('#followups .fu-task .hint', e => e.map(x => x.textContent))).some(t => /sent to Flood-Net/.test(t)), 'marked as sent');
     await p.click('.top .copy-btn');
     await p.waitForFunction(() => /Copied|failed/i.test(document.querySelector('#toast').textContent), null, { timeout: 60000 });
     const clip1 = await p.clip();
     ok(/Check the gauge board datum/.test(clip1), 'the forum’s own task is in the Word copy’s follow-up row');
+    ok(/Stakeholder Engagement:<\/b> Tell the landholder about the works/.test(clip1) && /Stakeholder Engagement request form \(Bureau login needed\)<\/a>/.test(clip1), 'the Stakeholder Engagement task and its form link are in the Word follow-up row');
     ok(/Technical staff:<\/b> DESKTOP TASK — get the site’s local TBM from HDB or the hardcopy station file/.test(clip1.replace(/&#39;|&rsquo;|'/g, '’')), 'the TBM desktop task lands in the Word follow-up row');
     await p.click('#q-localTbm .opt:has-text("On hand – AHD value")');
     await p.fill('[data-fk="localTbm::f::value"]', '123.456'); await p.press('[data-fk="localTbm::f::value"]', 'Tab');

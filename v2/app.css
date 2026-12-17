@@ -283,6 +283,11 @@ input.pre-map, textarea.pre-map { background: var(--src-map); }
 .fu-add { margin: 8px 0; }
 .fu-add summary { cursor: pointer; color: var(--accent); }
 .fu-add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 8px; align-items: end; }
+/* A team's reminder (tasks.teamNotes), shown while that team is picked. */
+.fu-team-note { margin-top: 6px; padding: 5px 9px; border-left: 3px solid var(--warn); background: var(--warn-bg); color: var(--warn); border-radius: 6px; font-size: 13px; }
+.fu-team-note[hidden] { display: none; }
+.fu-team-note a { color: inherit; font-weight: 600; }
+.fu-add-grid .fu-team-note { grid-column: 1 / -1; margin-top: 0; }
 .owner { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); }
 .out-grid { display: flex; gap: 12px 18px; flex-wrap: wrap; align-items: end; margin-top: 10px; }
 .out-grid .fld:first-child { width: 260px; }
