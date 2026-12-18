@@ -217,7 +217,11 @@
     const qs = S.schema.templateQuestions(defs, session.template);
     const has = c => qs.find(q => q.code === c);
     const put = (code, part) => {
-      if (pre[code] && !['floodnet', 'map'].includes(pre[code].src)) return;   // an earlier session's or a precedent's answer stands
+      // An earlier session's or a precedent's answer stands — except a precedent's
+      // answer to a question it no longer brings (the radio frequency), taken before
+      // that rule: this station's own record replaces it.
+      const q = has(code);
+      if (pre[code] && !['floodnet', 'map'].includes(pre[code].src) && !(pre[code].src === 'precedent' && q && q.precedent === false)) return;
       pre[code] = Object.assign({ src: 'floodnet', fields: {} }, pre[code] && pre[code].src === 'floodnet' ? pre[code] : {}, part);
     };
     if (has('coords') && st.lat != null) {

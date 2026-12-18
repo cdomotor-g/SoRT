@@ -257,7 +257,7 @@ Since the cutover (4 Nov 2026) `/SoRT/` opens v2 and v1 is kept as it was at
   The order is the order on the page and in Word.
 - Conditions (`showIf`, `notes[].when`, `defaultWhen[].when`,
   `followUps[].when`): `{q, is}`, `{q, isNot}`, `{q, in:[…]}`, `{q, has}`,
-  `{q, tag}`, `{q, filled, field?}`, `{ps, is}`, `{template}`, `{station}`,
+  `{q, tag}`, `{q, filled, field?}`, `{ps, is}`, `{template}`, `{dlgwv}` (the table marked `"dlgwv": true`), `{station}`,
   `{all:[…]}`, `{any:[…]}`, `{not:…}`.
 - `followUps` — `{ id, owner, table: "scope"|"ps"|"none", when, text, link?, doneWhen?, taskTitle?, team?, floodnet? }`.
   `"floodnet": false` makes it a **desktop task**: it goes into the Word table and

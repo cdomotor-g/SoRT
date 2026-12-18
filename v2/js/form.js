@@ -429,7 +429,7 @@
           el.appendChild(h('div', { class: 'fld' }, h('span', { class: 'fld-label' }, c.label), h('div', { class: 'fld-line' }, input), p.dirty[key] && c.source ? overridden(key) : null));
         });
       } else if (row.kind === 'question') {
-        const v = R().psQuestionValue(ctx, row.id);
+        const v = R().psQuestionValue(ctx, row.id), vsrc = R().psQuestionSrc(ctx, row.id);
         const needs = row.required && !na && !v;
         if (needs) el.classList.add('todo');
         if (v || na) el.classList.add('filled');
@@ -443,11 +443,13 @@
           (row.options || []).forEach(o => {
             const input = h('input', { type: 'radio', name: `ps-${row.id}`, value: o.code, checked: v === o.code, 'data-fk': `ps::q::${row.id}::${o.code}` });
             input.addEventListener('click', () => { if (v === o.code && p.dirty[row.id]) { reset(row.id); } else setText(row.id, o.code); app.changed(); });
-            opts.appendChild(h('label', { class: 'opt' + (v === o.code ? ' on' : '') }, input, h('span', null, o.label)));
+            opts.appendChild(h('label', { class: 'opt' + (v === o.code ? ' on' : '') + (v === o.code && vsrc === 'default' ? ' from-auto' : ''),
+              title: v === o.code && vsrc === 'default' ? 'Chosen for you because this is a DLGWV site — choose another answer if it differs' : null }, input, h('span', null, o.label)));
           });
           el.appendChild(opts);
           if (row.linkedNote && row.source && !p.dirty[row.id] && v) el.appendChild(h('div', { class: 'q-note info' }, row.linkedNote));
           if (p.dirty[row.id] && row.source) el.appendChild(overridden(row.id));
+          if (vsrc === 'default') el.appendChild(h('div', { class: 'q-note info' }, `Set to ${(row.options.find(o => o.code === v) || {}).label || v} for a DLGWV site — change it here if this differs.`));
           if (row.detail && v === 'yes') {
             const key = `${row.id}.detail`, dv = R().psDetail(ctx, row);
             const input = h('input', { type: 'text', value: dv, 'data-fk': `ps::${key}`, placeholder: row.detail.placeholder || '' });
@@ -471,8 +473,9 @@
       card.appendChild(el);
     });
     const gen = h('textarea', { rows: 2, 'data-fk': 'ps::general', placeholder: 'Anything for Property Services that isn’t about one row' });
-    gen.value = p.general;
-    gen.addEventListener('input', ev => { p.general = ev.target.value; app.changed({ light: true }); });
+    gen.value = R().psGeneral(ctx);
+    // Typed in (even emptied): the person's own from then on, not the DLGWV starting text.
+    gen.addEventListener('input', ev => { p.general = ev.target.value; p.dirty.__general = true; app.changed({ light: true }); });
     card.appendChild(h('label', { class: 'fld fld-wide' }, h('span', { class: 'fld-label' }, 'Additional comments'), gen));
     if (ps.note) card.appendChild(h('div', { class: 'ps-note', role: 'note' },
       h('div', { class: 'ps-note-head' }, 'Important note'),

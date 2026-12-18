@@ -118,7 +118,7 @@
     const last = ss[ss.length - 1] || {}, sum = last.summary || { answers: {} }, A = sum.answers || {};
     const v = c => A[c] ? A[c].value : null;
     return { key: file.key, number: st.number || '', name: st.name || '', floodnetId: st.floodnetId || '', lat: st.lat, lon: st.lon,
-      lga: st.lga || '', hub: st.hub || '', kinds: st.kinds || [], template: last.template || '', sessions: ss.length,
+      lga: st.lga || '', hub: st.hub || '', kinds: st.kinds || [], owner: st.owner || '', template: last.template || '', sessions: ss.length,
       lastForum: (last.forum || {}).date || '', lastOutcome: last.outcome || null,
       complexity: [].concat(v('complexity') || []), comms: v('comms'), commsChange: v('commsChange'), relocation: v('relocation'),
       remediation: [].concat(v('remediation') || []), tags: file.tags || [],
@@ -344,6 +344,10 @@
     ctx.qs.forEach(q => {
       const a = answers[q.code];
       if (!a || q.precedent === false && src === 'precedent') return;
+      // What Flood-Net (or the map) holds for this station stands: a precedent
+      // is another station, perhaps on another network.
+      const held = A.session.prefill[q.code];
+      if (src === 'precedent' && held && (held.src === 'floodnet' || held.src === 'map')) return;
       const mine = A.session.answers[q.code];
       if (mine && (!R().emptyVal(mine.value) || Array.isArray(mine.list) || Object.values(mine.fields || {}).some(x => String(x || '').trim()))) return;
       const fields = {};
@@ -364,6 +368,15 @@
       n++;
     });
     return n;
+  }
+  // Property Services answers that follow a scope answer: rows and co-ordinates with a source.
+  function linkedPsKeys(defs) {
+    const out = [];
+    (((defs.propertyServices || {}).rows) || []).forEach(r => {
+      if (r.source) out.push(r.id);
+      (r.coords || []).forEach(c => { if (c.source) out.push(`${r.id}.${c.key}`); });
+    });
+    return out;
   }
   async function usePrecedent(A, key) {
     try {
@@ -393,6 +406,11 @@
       s.continuesFrom = { key, sessionId: rec.id, date: (rec.forum || {}).date || '' };
       if (old) {
         s.ps = U().clone(old.ps || s.ps);
+        s.ps.dirty = s.ps.dirty || {}; s.ps.answers = s.ps.answers || {};
+        // A Property Services answer linked to a scope answer (Relocation, the
+        // co-ordinates…) follows that answer again: an override carried over
+        // from the earlier session would otherwise stop it following.
+        linkedPsKeys(A.defs).forEach(k => { delete s.ps.dirty[k]; delete s.ps.answers[k]; });
         s.map.features = U().clone((old.map || {}).features || []);
         s.map.hiddenMarks = U().clone((old.map || {}).hiddenMarks || []);
         s.followUpState = U().clone(old.followUpState || {});
@@ -401,8 +419,9 @@
         // An imported report: carry its Property Services answers (not its
         // coordinates — those follow the scope answers, as always).
         const kinds = Object.fromEntries((((A.defs.propertyServices || {}).rows) || []).map(r => [r.id, r.kind]));
+        const linked = new Set(linkedPsKeys(A.defs));
         Object.entries(((rec.summary || {}).ps) || {}).forEach(([k, v]) => {
-          if (['question', 'text'].includes(kinds[k]) && v !== '') { s.ps.answers[k] = v; s.ps.dirty[k] = true; }
+          if (['question', 'text'].includes(kinds[k]) && v !== '' && !linked.has(k)) { s.ps.answers[k] = v; s.ps.dirty[k] = true; }
         });
         if ((rec.summary || {}).psGeneral) s.ps.general = rec.summary.psGeneral;
       }
@@ -690,19 +709,22 @@
 
   /* ---------------- the Sessions dialog: the shared playbook ---------------- */
   const matches = (q, ...xs) => !q || xs.some(x => String(x || '').toLowerCase().includes(q));
-  function panel(A, query, close, onAsk) {
+  // The Sessions dialog's filters (table, DLGWV, outcome) see a station by its last session.
+  const asFiltered = e => ({ template: e.template, owner: e.owner, outcome: e.lastOutcome });
+  function panel(A, query, close, onAsk, pass) {
     const q = String(query || '').trim().toLowerCase();
     const box = h('div', { class: 'pb-panel' });
     if (P.status === 'off' || P.status === 'denied') { box.appendChild(h('p', { class: 'hint' }, P.status === 'off' ? 'Not connected — sessions are only being kept in this browser. ' : 'The forum passphrase on this computer isn’t right any more. ', h('button', { type: 'button', class: 'link', onclick: () => S.shared.dialog({ onDone: () => loadIndex() }) }, 'Enter the forum passphrase'))); return box; }
     if (P.status !== 'ready') { box.appendChild(h('p', { class: 'hint' }, P.status === 'loading' ? 'Loading…' : `The saved sessions can’t be reached just now${P.error ? ` (${P.error})` : ''}. `, P.status === 'loading' ? null : h('button', { type: 'button', class: 'link', onclick: () => loadIndex() }, 'Try again'))); return box; }
     const o = OUTCOME(A), curKey = stationKey(A.session.station);
     const all = (P.index || []).slice().sort((a, b) => String(b.lastForum).localeCompare(String(a.lastForum)));
-    const rows = all.filter(e => matches(q, e.name, e.number, e.lga, e.hub));
-    if (!rows.length) { box.appendChild(h('p', { class: 'hint' }, q ? 'No saved session matches.' : 'Nothing saved yet.')); }
+    const rows = all.filter(e => matches(q, e.name, e.number, e.lga, e.hub) && (!pass || pass(asFiltered(e))));
+    const narrowed = q || (pass && pass.on);
+    if (!rows.length) { box.appendChild(h('p', { class: 'hint' }, narrowed ? 'No saved session matches.' : 'Nothing saved yet.')); }
     if (P.ask && !all.some(e => e.key === P.ask.key)) P.ask = null;
     const rowsBox = h('div', { class: 'sess-list' });
     box.appendChild(rowsBox);
-    (q ? rows : rows.slice(0, 15)).forEach(e => {
+    (narrowed ? rows : rows.slice(0, 15)).forEach(e => {
       const other = curKey && e.key !== curKey, asking = P.ask && P.ask.key === e.key;
       rowsBox.appendChild(h('div', { class: 'sess' + (asking ? ' asking' : '') },
         h('div', { class: 'sess-main' },
@@ -716,7 +738,7 @@
           asking ? null : h('button', { type: 'button', class: 'btn btn-quiet btn-del', title: 'Delete its last session from the forum’s saved sessions, for everyone — you are asked to confirm first', onclick: () => { if (onAsk) onAsk(); askDelete(A, e); } }, 'Delete')),
         asking ? askRow(A, e) : null));
     });
-    if (!q && rows.length > 15) box.appendChild(h('p', { class: 'hint' }, `${rows.length - 15} more — search to find them.`));
+    if (!narrowed && rows.length > 15) box.appendChild(h('p', { class: 'hint' }, `${rows.length - 15} more — search to find them.`));
     const waiting = todo.size + (P.busy ? 1 : 0), held = P.held.size;
     if (waiting) box.appendChild(h('p', { class: 'hint' }, `${waiting} session${waiting > 1 ? 's' : ''} from this browser ${waiting > 1 ? 'are' : 'is'} being saved by ${waiting > 1 ? 'themselves' : 'itself'}, one at a time.`));
     if (held) box.appendChild(h('p', { class: 'hint' }, `${held} session${held > 1 ? 's' : ''} in this browser ${held > 1 ? 'are' : 'is'} held back: the text looks like it holds a phone number, an email or a gate code. Open ${held > 1 ? 'each' : 'it'} to see what, and remove it or save it anyway.`));
@@ -724,10 +746,10 @@
     return box;
   }
   // How many stations the forum's list holds (or how many match a search); null while it can't be read.
-  function count(query) {
+  function count(query, pass) {
     if (P.status !== 'ready') return null;
     const q = String(query || '').trim().toLowerCase();
-    return (P.index || []).filter(e => matches(q, e.name, e.number, e.lga, e.hub)).length;
+    return (P.index || []).filter(e => matches(q, e.name, e.number, e.lga, e.hub) && (!pass || pass(asFiltered(e)))).length;
   }
   // The station's other sessions — in this browser and in the playbook — for the card's warning.
   function existing(A) {

@@ -5,15 +5,18 @@
    Shape (see v2/README.md for the long version):
      schema:"sort-definitions/2", version, meta, links, sections[], session,
      questions: { <code>: QUESTION },          // the question bank, each once
-     templates: [ { id, label, title, suggest?, waterLevel?,
+     templates: [ { id, label, title, suggest?, waterLevel?, dlgwv? (the DLGWV table),
                     questions: [ <code> | { q:<code>, ...overrides } ] } ],
-     propertyServices: { title, note ("**…**" marks bold), rows[] },
+     propertyServices: { title, note ("**…**" marks bold), rows[] (a question row may
+       have defaultWhen: [{when,value}]), generalDefaultWhen?: [{when,value}] (the
+       Additional comments box's starting text) },
      followUps: [ { id, owner, table, when, text, link?, doneWhen?, team?, floodnet? } ]
    QUESTION = { label, section, type:"single"|"multi"|"none", hint?, icon?,
      options?: [ {code,label,tags?,other?,offText?} | {group, options:[...]} ],
      fields?: [ {code,label,type,unit?,placeholder?,default?,emptyText?,showIf?,
                  options? (type "choice": [{code,label,ticks?,custom?}])} ],
-     notes?: [ {text, when?, level?} ], showIf?, defaultWhen?: [{when,value}],
+     notes?: [ {text, when?, level?} ], showIf?, defaultWhen?: [{when,value,add?}]
+       (add: on a multi question, the ticks join any suggested ones),
      derive? ({kind:"commsChange",from,to,families} | {kind:"ticks",
        ticks:[{code,when}]} — a multi question's suggested ticks), prefill?, pin?, mapDraw?, hintFrom?, word?:false,
      idList?: { kinds:[{code,label}] } — a list the person adds to, edits and removes
@@ -60,6 +63,16 @@
     }).filter(Boolean);
   }
   function template(defs, id) { return (defs.templates || []).find(t => t.id === id) || null; }
+  /* DLGWV sites: the table marked "dlgwv": true (Co-located (DLGWV)) is the one
+     the defaults for those sites follow. Finding sessions (the Sessions filter)
+     also counts a station whose Flood-Net owner matches that table's
+     suggest.ownerMatches, in case it was put on another table. */
+  function dlgwvTable(defs, id) { const t = template(defs, id); return !!(t && t.dlgwv); }
+  function isDlgwv(defs, x) {
+    x = x || {};
+    if (dlgwvTable(defs, x.template)) return true;
+    return (defs.templates || []).some(t => t.dlgwv && t.suggest && t.suggest.ownerMatches && x.owner && new RegExp(t.suggest.ownerMatches, 'i').test(x.owner));
+  }
 
   // A preset question (q.presets): its choice field, and the choice its ticks match.
   // What a question has drawn on the map: one thing (mapDraw: {…}) or several
@@ -230,7 +243,11 @@
       (q.notes || []).forEach((n, i) => { if (!n.text) E(`${where}: note ${i + 1} has no text`); checkCond(`${where} note`, n.when); });
       (q.defaultWhen || []).forEach(d => {
         checkCond(`${where} defaultWhen`, d.when);
-        if (q.type !== 'none' && !flatOptions(q.options).some(o => o.code === d.value)) E(`${where}: defaultWhen value "${d.value}" is not one of its options`);
+        // A multi question's default is a list of its options.
+        if (q.type !== 'none') [].concat(q.type === 'multi' ? d.value : [d.value]).forEach(v => {
+          if (!flatOptions(q.options).some(o => o.code === v)) E(`${where}: defaultWhen value "${v}" is not one of its options`);
+        });
+        if (q.type === 'multi' && !Array.isArray(d.value)) E(`${where}: a multi question's defaultWhen value must be a list`);
       });
       if (q.derive && q.derive.kind === 'commsChange') {
         [q.derive.from, q.derive.to].forEach(c => { if (!Q[c]) E(`${where}: derive names unknown question "${c}"`); });
@@ -281,9 +298,18 @@
         const src = s => { if (!s) return; if (!Q[s.q]) E(`${where}: source names unknown question "${s.q}"`); };
         src(r.source); (r.coords || []).forEach(c => { src(c.source); (c.defaultWhen || []).forEach(d => checkCond(`${where} ${c.key} defaultWhen`, d.when)); });
         if (r.kind === 'question') checkOptions(where, r.options);
+        (r.defaultWhen || []).forEach(d => {
+          checkCond(`${where} defaultWhen`, d.when);
+          if (r.kind !== 'question') E(`${where}: defaultWhen is only for a question row`);
+          else if (!(r.options || []).some(o => o.code === d.value)) E(`${where}: defaultWhen value "${d.value}" is not one of its options`);
+        });
         checkCond(where, r.showIf);
       });
     }
+    ((ps || {}).generalDefaultWhen || []).forEach(d => {
+      checkCond('Property Services generalDefaultWhen', d.when);
+      if (typeof d.value !== 'string' || !d.value.trim()) E('Property Services generalDefaultWhen: each needs a "value" (the comment)');
+    });
     const fids = new Set();
     (defs.followUps || []).forEach(f => {
       const where = `follow-up ${f.id}`;
@@ -311,5 +337,5 @@
     return { errors, warnings };
   }
 
-  S.schema = { flatOptions, option, optionLabel, templateQuestions, template, check, condRefs, presetField, presetFor, mapDraws };
+  S.schema = { flatOptions, option, optionLabel, templateQuestions, template, dlgwvTable, isDlgwv, check, condRefs, presetField, presetFor, mapDraws };
 })(typeof window !== 'undefined' ? window : globalThis);

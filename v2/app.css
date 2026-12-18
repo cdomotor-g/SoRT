@@ -132,6 +132,9 @@ h3 { font-size: 15px; margin: 18px 0 8px; }
   background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 600; box-shadow: var(--shadow); z-index: 2; }
 .sess-top { position: sticky; top: -8px; z-index: 1; background: var(--card); padding: 6px 0 0; margin-top: -8px; }
 .sess-search { width: 100%; font-size: 15px; padding: 8px 10px; margin: 6px 0 4px; }
+/* Sessions Management: filters beside the search (table, DLGWV only, outcome) */
+.sess-filters { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 2px 0 4px; }
+.sess-filter { font-size: 14px; padding: 4px 6px; max-width: 100%; }
 /* Sessions Management: two tabs, each with how many it holds */
 .sess-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line-2); margin-top: 6px; }
 .sess-tab { background: none; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; padding: 8px 14px; cursor: pointer; color: var(--muted); font-weight: 600; margin-bottom: -1px; white-space: nowrap; }

@@ -89,7 +89,7 @@
     const st = s.station || {};
     return { id: s.id, name: st.name || '', number: st.number || '', stationId: st.source === 'floodnet' ? (st.id || '') : '', template: s.template,
       forumDate: (s.forum || {}).date || '', outcome: s.outcome || null, updatedAt: s.updatedAt,
-      playbookAt: (s.playbook && s.playbook.savedAt) || null };
+      playbookAt: (s.playbook && s.playbook.savedAt) || null, owner: st.owner || '' };
   }
 
   // A session with no station is not kept: it is what "New session" or opening

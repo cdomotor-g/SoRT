@@ -1,6 +1,6 @@
 {
   "schema": "sort-definitions/2",
-  "version": 17,
+  "version": 18,
   "meta": {
     "appTitle": "SoRT Forum Scope Builder",
     "updated": "2026-11-27",
@@ -342,7 +342,8 @@
       "prefill": {
         "from": "station.txFrequency"
       },
-      "hintFrom": "station.txFrequency"
+      "hintFrom": "station.txFrequency",
+      "precedent": false
     },
     "alertIds": {
       "label": "ALERT IDs",
@@ -501,11 +502,29 @@
               "label": "Water level sensor to be returned to HUB"
             },
             {
+              "code": "remove_ysi_signal_converter_sniffer",
+              "label": "Remove Ysi signal converter (\"sniffer\"), RIMCO8310FW",
+              "showIf": {
+                "dlgwv": true
+              }
+            },
+            {
               "code": "other",
               "label": "Other:",
               "other": true
             }
           ]
+        }
+      ],
+      "defaultWhen": [
+        {
+          "when": {
+            "dlgwv": true
+          },
+          "value": [
+            "remove_ysi_signal_converter_sniffer"
+          ],
+          "add": true
         }
       ]
     },
@@ -670,6 +689,20 @@
         {
           "code": "track",
           "label": "Track / stairs required to access orifice / gauge boards"
+        },
+        {
+          "code": "non_dlgwv_tbrg_to_be_removed",
+          "label": "Non-DLGWV TBRG to be removed",
+          "showIf": {
+            "dlgwv": true
+          }
+        },
+        {
+          "code": "pulse_cable_al200x_to_dlgwv_tbrg_switch",
+          "label": "Run pulse cable from AL200x to spare side of switch on DLGWV TBRG (do not disconnect existing wiring on DLGWV TBRG)",
+          "showIf": {
+            "dlgwv": true
+          }
         }
       ],
       "fields": [
@@ -677,6 +710,18 @@
           "code": "other",
           "label": "Other",
           "type": "text"
+        }
+      ],
+      "defaultWhen": [
+        {
+          "when": {
+            "dlgwv": true
+          },
+          "value": [
+            "non_dlgwv_tbrg_to_be_removed",
+            "pulse_cable_al200x_to_dlgwv_tbrg_switch"
+          ],
+          "add": true
         }
       ]
     },
@@ -1816,7 +1861,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "defaultWhen": []
         },
         "accessibility",
         "nonStandard",
@@ -2096,6 +2142,7 @@
     {
       "id": "colocated",
       "label": "Co-located (DLGWV)",
+      "dlgwv": true,
       "title": "Water Level (+/- Rainfall) Table",
       "questions": [
         {
@@ -2499,6 +2546,14 @@
   "propertyServices": {
     "title": "Property Services Instruction",
     "note": "Property Services conducts its due diligence and secures tenure agreements based on the information provided in this Site Assessment. **If there have been any changes to the coordinates since the completion date of this site assessment, you must inform Property Services (FWINLeasing@bom.gov.au) to ensure that the due diligence performed remains valid.**",
+    "generalDefaultWhen": [
+      {
+        "when": {
+          "dlgwv": true
+        },
+        "value": "This is a DLGWV site, and does not require PS clearances."
+      }
+    ],
     "rows": [
       {
         "id": "currentCoords",
@@ -2550,7 +2605,15 @@
         "source": {
           "q": "relocation",
           "field": null
-        }
+        },
+        "defaultWhen": [
+          {
+            "when": {
+              "dlgwv": true
+            },
+            "value": "no"
+          }
+        ]
       },
       {
         "id": "relocationCoords",
@@ -2596,6 +2659,14 @@
             "code": "no",
             "label": "No"
           }
+        ],
+        "defaultWhen": [
+          {
+            "when": {
+              "dlgwv": true
+            },
+            "value": "no"
+          }
         ]
       },
       {
@@ -2623,6 +2694,14 @@
             "code": "na",
             "label": "NA"
           }
+        ],
+        "defaultWhen": [
+          {
+            "when": {
+              "dlgwv": true
+            },
+            "value": "na"
+          }
         ]
       },
       {
@@ -2643,7 +2722,15 @@
           "label": "Bridge",
           "placeholder": "Name, structure number, who manages it",
           "from": "map.nearestBridge"
-        }
+        },
+        "defaultWhen": [
+          {
+            "when": {
+              "dlgwv": true
+            },
+            "value": "no"
+          }
+        ]
       },
       {
         "id": "wlHeader",
@@ -2666,7 +2753,15 @@
             "label": "No"
           }
         ],
-        "waterLevelOnly": true
+        "waterLevelOnly": true,
+        "defaultWhen": [
+          {
+            "when": {
+              "dlgwv": true
+            },
+            "value": "no"
+          }
+        ]
       },
       {
         "id": "orificeDirection",

@@ -234,7 +234,8 @@
     if (ctx.session.include.followUps) openFollowUps(ctx, 'ps').forEach(f => {
       rows += `<tr><td ${label.replace('font-weight:bold;', 'font-weight:bold;background:#fff2cc;')}>ACTION – ${esc(f.owner)}</td><td ${cell.replace('vertical-align:top;', 'vertical-align:top;background:#fff2cc;')}>${esc(f.text)}</td></tr>`;
     });
-    if (p.general.trim()) rows += `<tr${go('ps-general')}><td ${label}>Additional comments</td><td ${cell}>${escL(p.general.trim())}</td></tr>`;
+    const gen = R().psGeneral(ctx).trim();
+    if (gen) rows += `<tr${go('ps-general')}><td ${label}>Additional comments</td><td ${cell}>${escL(gen)}</td></tr>`;
     // The note is an instruction people must not miss: an
     // orange heading and a tinted, heavy-bordered box, its key sentence bold.
     if (ps.note) {
@@ -262,7 +263,8 @@
       else if (row.kind === 'date') out += `${row.label}:\t${answer(R().psText(ctx, row.id, null, U().dmy(ctx.session.forum.date)), comment)}\n`;
     });
     if (ctx.session.include.followUps) openFollowUps(ctx, 'ps').forEach(f => { out += `ACTION – ${f.owner}\t${f.text}\n`; });
-    if (p.general.trim()) out += `Additional comments\t${U().flat(p.general)}\n`;
+    const gen = R().psGeneral(ctx).trim();
+    if (gen) out += `Additional comments\t${U().flat(gen)}\n`;
     if (ps.note) out += `IMPORTANT NOTE\n${U().unEmph(ps.note)}\n`;
     return out;
   }

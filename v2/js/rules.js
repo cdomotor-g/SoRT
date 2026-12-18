@@ -15,7 +15,7 @@
    Conditions (showIf, notes[].when, defaultWhen[].when, followUps[].when):
      {q, is}  {q, isNot}  {q, in:[…]}  {q, has}  {q, tag}  {q, filled, field?}
      {q, changed}  (the person's answer differs from the one suggested to them)
-     {ps, is} {template: id|[ids]} {station: key, has|is}
+     {ps, is} {template: id|[ids]} {dlgwv: true|false} (the DLGWV table) {station: key, has|is}
      {all:[…]} {any:[…]} {not: cond}                                         */
 (function (G) {
   'use strict';
@@ -34,7 +34,7 @@
     const byCode = {};
     qs.forEach(q => { byCode[q.code] = q; });
     const tpl = sch().template(defs, session.template);
-    return { defs, session, qs, byCode, tpl, waterLevel: !!(tpl && tpl.waterLevel), _eff: {}, _busy: {} };
+    return { defs, session, qs, byCode, tpl, waterLevel: !!(tpl && tpl.waterLevel), dlgwv: !!(tpl && tpl.dlgwv), _eff: {}, _busy: {} };
   }
 
   // The rows of a list question that have an ID typed in.
@@ -57,7 +57,12 @@
       if (!emptyVal(a.value)) { out.value = a.value; out.src = 'user'; }
       else {
         const auto = autoValue(ctx, q);
-        if (!emptyVal(auto)) { out.value = auto; out.src = 'auto'; }
+        // Default ticks marked "add" join a suggestion (an earlier session's or a
+        // precedent's ticks) rather than hide it; the whole shows as that suggestion.
+        if (!emptyVal(auto) && q.type === 'multi' && !emptyVal(p.value) && addsTicks(ctx, q)) {
+          out.value = [...new Set([].concat(p.value, auto))]; out.src = p.src || 'prefill';
+        }
+        else if (!emptyVal(auto)) { out.value = auto; out.src = 'auto'; }
         else if (!emptyVal(p.value)) { out.value = p.value; out.src = p.src || 'prefill'; }
       }
       if (q.type === 'multi' && out.value != null && !Array.isArray(out.value)) out.value = [out.value];
@@ -125,6 +130,7 @@
     for (const d of q.defaultWhen || []) if (test(ctx, d.when)) return d.value;
     return null;
   }
+  const addsTicks = (ctx, q) => (q.defaultWhen || []).some(d => d.add && test(ctx, d.when));
   // A person's answer that differs from what Flood-Net (or the map, an earlier
   // session…) suggested: the TX power or frequency being changed on site.
   function changedFromSuggested(ctx, code) {
@@ -141,6 +147,7 @@
     if (Array.isArray(c.any)) return c.any.some(x => test(ctx, x));
     if (c.not) return !test(ctx, c.not);
     if (c.template != null) return [].concat(c.template).includes(ctx.session.template);
+    if (c.dlgwv != null) return ctx.dlgwv === !!c.dlgwv;   // the DLGWV table (Co-located (DLGWV))
     if (c.station) {
       const v = (ctx.session.station || {})[c.station];
       if (c.has != null) return Array.isArray(v) ? v.includes(c.has) : v === c.has;
@@ -332,17 +339,44 @@
     if (psNA(ctx, row)) return 'na';
     const p = psState(ctx.session);
     if (p.dirty[id]) return p.answers[id] || '';
-    if (row.source && ctx.byCode[row.source.q]) {
-      const q = questionDef(ctx, row.source.q), e = eff(ctx, row.source.q);
-      const v = Array.isArray(e.value) ? e.value[0] : e.value;
-      if (v == null) return '';
-      const opts = row.options || [];
-      const byCode = opts.find(o => o.code === v);
-      if (byCode) return byCode.code;
-      const lab = sch().optionLabel(q, v).toLowerCase();
-      const byLabel = opts.find(o => o.label.toLowerCase() === lab);
-      return byLabel ? byLabel.code : '';
-    }
+    // The answer it is linked to in the scope table always comes first.
+    const linked = psLinked(ctx, row);
+    if (linked) return linked;
+    return psDefault(ctx, row);
+  }
+  function psLinked(ctx, row) {
+    if (!(row.source && ctx.byCode[row.source.q])) return '';
+    const q = questionDef(ctx, row.source.q), e = eff(ctx, row.source.q);
+    const v = Array.isArray(e.value) ? e.value[0] : e.value;
+    if (v == null) return '';
+    const opts = row.options || [];
+    const byCode = opts.find(o => o.code === v);
+    if (byCode) return byCode.code;
+    const lab = sch().optionLabel(q, v).toLowerCase();
+    const byLabel = opts.find(o => o.label.toLowerCase() === lab);
+    return byLabel ? byLabel.code : '';
+  }
+  // A row's default where a rule applies (a DLGWV site: No, or NA). Only when
+  // nobody has answered it and nothing it is linked to says otherwise.
+  function psDefault(ctx, row) {
+    for (const d of row.defaultWhen || []) if (test(ctx, d.when)) return d.value;
+    return '';
+  }
+  // Where a Property Services answer came from: 'user', 'linked', 'default' or ''.
+  function psQuestionSrc(ctx, id) {
+    const row = psRow(ctx, id);
+    if (!row || psNA(ctx, row)) return '';
+    if (psState(ctx.session).dirty[id]) return 'user';
+    if (psLinked(ctx, row)) return 'linked';
+    return psDefault(ctx, row) ? 'default' : '';
+  }
+  /* The Additional comments box: what was typed there, or (untouched) the
+     starting text a rule gives it — on a DLGWV site, that no clearances are
+     needed. Emptying the box on purpose keeps it empty. */
+  function psGeneral(ctx) {
+    const p = psState(ctx.session);
+    if (p.general || p.dirty.__general) return p.general || '';
+    for (const d of (ctx.defs.propertyServices || {}).generalDefaultWhen || []) if (test(ctx, d.when)) return d.value;
     return '';
   }
   function psQuestionLabel(ctx, row) {
@@ -361,5 +395,5 @@
 
   S.rules = { PREFILL_SRCS, context, eff, test, visible, fieldVisible, visibleQuestions, hasContent, awaitingConfirm, progress,
     fill, fieldText, outputLines, notesFor, followUps, emptyVal, listRows,
-    psState, psText, psCoordDefault, psSourceText, psQuestionValue, psQuestionLabel, psDetail, psNA, psRow };
+    psState, psText, psCoordDefault, psSourceText, psQuestionValue, psQuestionSrc, psQuestionLabel, psDetail, psNA, psRow, psGeneral };
 })(typeof window !== 'undefined' ? window : globalThis);

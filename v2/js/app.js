@@ -804,7 +804,7 @@
      two steps: Delete, then Confirm delete (or Cancel) in a line under the row,
      saying what goes. The browser's list shows its newest 15 unless searched,
      and offers to clear out the ones the forum already holds. */
-  const LS_SESS_TAB = 'sortv2.sessTab', SESS_SHOWN = 15;
+  const LS_SESS_TAB = 'sortv2.sessTab', LS_SESS_FILTER = 'sortv2.sessFilter', SESS_SHOWN = 15;
   function openSessions(query) {
     const dlg = $('#sessionsDlg'), list = $('#sessionsList');
     list.innerHTML = '';
@@ -814,37 +814,66 @@
     const search = h('input', { type: 'search', id: 'sessionsSearch', class: 'sess-search', placeholder: 'Find a station — name or number', autocomplete: 'off', value: query || '' });
     const tabs = h('div', { class: 'sess-tabs', id: 'sessionsTabs', role: 'tablist', 'aria-label': 'Where the sessions are kept' });
     const results = h('div', { id: 'sessionsResults', role: 'tabpanel' });
-    list.appendChild(h('div', { class: 'sess-top' }, search, tabs)); list.appendChild(results);
+    /* Filters beside the search, kept for next time: the table (Rainfall, Water
+       Level, Co-located (DLGWV), Repeater / Gateway), DLGWV sites only, and the
+       outcome. A DLGWV site is one on the DLGWV table, or whose Flood-Net owner
+       is DLGWV. The forum's stations go by their last session. */
+    const F = Object.assign({ table: '', dlgwv: false, outcome: '' }, U.LS.json(LS_SESS_FILTER, {}) || {});
+    const outcomeList = (A.defs.session || {}).outcomes || [];
+    const pass = x => (!F.table || x.template === F.table)
+      && (!F.dlgwv || S.schema.isDlgwv(A.defs, x))
+      && (!F.outcome || (F.outcome === 'open' ? !x.outcome : x.outcome === F.outcome));
+    const filtering = () => !!(F.table || F.dlgwv || F.outcome);
+    const setF = (k, v) => { F[k] = v; U.LS.set(LS_SESS_FILTER, JSON.stringify(F)); ask = null; tidying = false; if (S.playbook) S.playbook.state.ask = null; follow(); draw(); };
+    const sel = (id, label, k, opts) => {
+      const el = h('select', { id, class: 'sess-filter', 'aria-label': label, title: label, onchange: ev => setF(k, ev.target.value) },
+        opts.map(([v, t]) => h('option', { value: v, selected: F[k] === v }, t)));
+      return el;
+    };
+    const tableSel = sel('sessFilterTable', 'Which table', 'table', [['', 'All tables']].concat((A.defs.templates || []).map(t => [t.id, t.label])));
+    const outcomeSel = sel('sessFilterOutcome', 'Outcome', 'outcome', [['', 'Any outcome'], ['open', 'Not finished']].concat(outcomeList.map(o => [o.code, o.label])));
+    const dlgwvBox = h('input', { type: 'checkbox', id: 'sessFilterDlgwv', checked: F.dlgwv, onchange: ev => setF('dlgwv', ev.target.checked) });
+    const clearBtn = h('button', { type: 'button', class: 'link', id: 'sessFilterClear', onclick: () => {
+      F.table = ''; F.dlgwv = false; F.outcome = ''; tableSel.value = ''; outcomeSel.value = ''; dlgwvBox.checked = false; setF('table', '');
+    } }, 'Clear filters');
+    const filters = h('div', { class: 'sess-filters', role: 'group', 'aria-label': 'Filter the sessions' },
+      tableSel,
+      h('label', { class: 'inline-check', title: 'Only stations on the Co-located (DLGWV) table, or whose Flood-Net owner is DLGWV' }, dlgwvBox, ' DLGWV only'),
+      outcomeSel, clearBtn);
+    list.appendChild(h('div', { class: 'sess-top' }, search, filters, tabs)); list.appendChild(results);
     const close = () => { if (dlg.open) dlg.close(); };
     const term = () => search.value.trim().toLowerCase();
-    const localRows = q => S.store.index().filter(x => !q || [x.name, x.number].some(v => String(v || '').toLowerCase().includes(q)))
+    const localRows = q => S.store.index().filter(x => (!q || [x.name, x.number].some(v => String(v || '').toLowerCase().includes(q))) && pass(x))
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    const forumCount = q => (S.playbook ? S.playbook.count(q) : null);
+    pass.on = false;
+    const forumCount = q => (S.playbook ? S.playbook.count(q, pass) : null);
     const setTab = (t, keep) => { tab = t; if (keep) U.LS.set(LS_SESS_TAB, t); ask = null; tidying = false; if (S.playbook) S.playbook.state.ask = null; draw(); };
     // Searching: a tab with nothing in it gives way to the one that has a match.
     const follow = () => {
-      const q = term(); if (!q || !S.playbook) return;
+      const q = term(); if ((!q && !filtering()) || !S.playbook) return;
       const here = localRows(q).length, there = forumCount(q);
       if (tab === 'browser' && !here && there) tab = 'forum';
       else if (tab === 'forum' && there === 0 && here) tab = 'browser';
     };
     const draw = () => {
-      const q = term();
+      const q = term(), narrowed = !!q || filtering();
+      pass.on = filtering();
+      clearBtn.hidden = !pass.on;
       const idx = localRows(q), fc = forumCount(q);
       tabs.innerHTML = '';
       const tabBtn = (id, label, n, title) => tabs.appendChild(h('button', { type: 'button', role: 'tab', id: `sessTab-${id}`, class: 'sess-tab' + (tab === id ? ' on' : ''), 'aria-selected': String(tab === id), title,
-        onclick: () => setTab(id, true) }, label, n == null ? null : h('span', { class: 'sess-count', title: q ? 'How many match the search' : 'How many there are' }, String(n))));
+        onclick: () => setTab(id, true) }, label, n == null ? null : h('span', { class: 'sess-count', title: narrowed ? 'How many match the search and filters' : 'How many there are' }, String(n))));
       tabBtn('browser', 'In this browser', idx.length, 'The sessions kept in this browser, on this computer — the newest first');
       if (S.playbook) tabBtn('forum', 'Saved to the forum', fc, 'The sessions saved for the whole forum — open one on any computer');
       results.innerHTML = '';
       results.setAttribute('aria-labelledby', `sessTab-${tab}`);
-      if (tab === 'forum' && S.playbook) { results.appendChild(S.playbook.panel(A, q, close, () => { ask = null; })); return focusCancel(); }
-      if (!idx.length) results.appendChild(h('p', { class: 'muted' }, q ? 'No session in this browser matches.' : 'No sessions saved in this browser yet.'));
+      if (tab === 'forum' && S.playbook) { results.appendChild(S.playbook.panel(A, q, close, () => { ask = null; }, pass)); return focusCancel(); }
+      if (!idx.length) results.appendChild(h('p', { class: 'muted' }, narrowed ? 'No session in this browser matches.' : 'No sessions saved in this browser yet.'));
       const outcomes = Object.fromEntries(((A.defs.session || {}).outcomes || []).map(o => [o.code, o.label]));
       if (ask && !idx.some(x => x.id === ask.id)) ask = null;
       // The one on screen first, then the newest; all of them when searching.
       const ordered = idx.filter(x => A.session && x.id === A.session.id).concat(idx.filter(x => !(A.session && x.id === A.session.id)));
-      const shown = q ? ordered : ordered.slice(0, SESS_SHOWN);
+      const shown = narrowed ? ordered : ordered.slice(0, SESS_SHOWN);
       const box = h('div', { class: 'sess-list' });
       shown.forEach(x => {
         const cur = A.session && x.id === A.session.id, asking = ask && ask.id === x.id;
@@ -865,7 +894,7 @@
       results.appendChild(box);
       if (ordered.length > shown.length) results.appendChild(h('p', { class: 'hint' }, `${ordered.length - shown.length} older — search to find them.`));
       const spare = tidyList();
-      if (!q && spare.length) results.appendChild(tidyRow(spare));
+      if (!narrowed && spare.length) results.appendChild(tidyRow(spare));
       focusCancel();
     };
     // Delete just pressed (its button is gone): the keyboard lands on Cancel, never on Confirm.
